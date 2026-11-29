@@ -11,4 +11,4 @@ docker pull ghcr.io/df-wu/catalina-voice-lab-models:bundle
 docker pull ghcr.io/df-wu/catalina-voice-lab-models:rx570
 ```
 
-GitHub Actions publishes both tags and a `<tag>-<commit>` tag for each image. After the first publication, the package owner sets its visibility to **Public** in GitHub Package settings to enable anonymous pulls. [GitHub Package visibility](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility#configuring-visibility-of-packages-for-your-personal-account)
+GitHub Actions publishes both tags and a `<tag>-<commit>` tag for each image. The package supports anonymous pulls. [GitHub Container Registry package](https://github.com/users/DF-wu/packages/container/package/catalina-voice-lab-models)
