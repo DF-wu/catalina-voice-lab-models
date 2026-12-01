@@ -1,6 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+secret=/run/secrets/github_token
+stage=''
+cleanup() {
+  rm -f -- "$secret"
+  if [[ -n $stage ]]; then
+    rm -rf -- "$stage"
+  fi
+}
+trap cleanup EXIT
+
 sha=${CATALINA_RUNTIME_SHA256:?Set CATALINA_RUNTIME_SHA256 to the release asset SHA-256}
 if [[ ! $sha =~ ^[0-9a-f]{64}$ ]]; then
   echo 'CATALINA_RUNTIME_SHA256 must be 64 lowercase hex digits.' >&2
@@ -13,7 +23,6 @@ flock 8
 # A killed initializer can leave a staging directory behind.
 rm -rf -- /runtime/.catalina-runtime.*
 if [[ ! -d $destination ]]; then
-  secret=/run/secrets/github_token
   if [[ ! -s $secret ]]; then
     echo 'A new runtime volume requires the github_token secret to download the release asset.' >&2
     exit 2
@@ -21,7 +30,6 @@ if [[ ! -d $destination ]]; then
 
   umask 022
   stage=$(mktemp -d /runtime/.catalina-runtime.XXXXXXXX)
-  trap 'rm -rf -- "$stage"' EXIT
   archive=$stage/catalina-runtime.tar.gz
   GH_TOKEN=$(<"$secret") gh release download "${CATALINA_RUNTIME_TAG:?Set CATALINA_RUNTIME_TAG}" \
     --repo "${CATALINA_RUNTIME_REPO:?Set CATALINA_RUNTIME_REPO}" \
@@ -38,8 +46,9 @@ if [[ ! -d $destination ]]; then
   fi
   mv -T -- "$stage/runtime" "$destination"
   rm -rf -- "$stage"
-  trap - EXIT
 fi
 exec 8>&-
 
+# The model seeder takes ownership of the token file and removes it after reading.
+trap - EXIT
 exec bash "$destination/deploy/seed-volume.sh"
