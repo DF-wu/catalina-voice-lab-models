@@ -1,4 +1,4 @@
-name: Publish dependency images
+name: Publish deployment images
 
 on:
   push:
@@ -26,7 +26,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        component: [bundle, rx570]
+        component: [bundle, rx570, service-bundle, service-cuda, service-rx570]
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
