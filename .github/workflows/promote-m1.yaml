@@ -1,0 +1,41 @@
+name: Publish the M1 image tag
+
+on:
+  push:
+    branches: [M1]
+    paths:
+      - releases/M1.digest
+      - .github/workflows/promote-m1.yaml
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: publish-m1-image
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # Read the current pin even when rerunning an older release job.
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: refs/heads/M1
+          persist-credentials: false
+
+      - name: Copy the pinned manifest and verify the M1 tag
+        env:
+          IMAGE: ghcr.io/df-wu/catalina-voice-lab-models
+          GHCR_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          digest=$(cat releases/M1.digest)
+          [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker buildx imagetools create --prefer-index=false --tag "$IMAGE:M1" "$IMAGE@$digest"
+          docker logout ghcr.io
+          actual=$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$IMAGE:M1")
+          test "$actual" = "$digest"
