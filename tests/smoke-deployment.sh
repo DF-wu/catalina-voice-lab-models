@@ -90,6 +90,7 @@ echo 'Initializer rejected a wrong digest, installed the fixture, and reused it 
 
 if [[ -n $cuda_image ]]; then
   docker run --rm --pull never --network none --read-only --tmpfs /tmp \
+    --cap-drop ALL --security-opt no-new-privileges \
     --mount "type=volume,source=$runtime_volume,target=/lab/runtime,volume-subpath=$sha,readonly,volume-nocopy" \
     --mount "type=volume,source=$models_volume,target=/bundle,volume-subpath=fixture,readonly,volume-nocopy" \
     "$cuda_image"
