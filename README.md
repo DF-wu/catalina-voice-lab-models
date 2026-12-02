@@ -18,7 +18,7 @@ For the original `M1.0` deployment, use these pins with the private project's `c
 | `CATALINA_RUNTIME_TAG` | `tts-runtime-c413d52b7ec5ab5def40b8c773fb43b62068e0f3` |
 | `CATALINA_RUNTIME_SHA256` | `e7c98f2d8b4dcac6878fa1bd3d136ec056faed6130043adbda8cd98483b8a4c9` |
 
-Open M1 fixes against the `M1` branch. After review and merge, publish the next patch release (`M1.1`, `M1.2`, …) from that branch, record the tested image digest and model/runtime pins in its release notes, and move the `:M1` image tag to that digest. To restore an earlier patch, use the pins from its release. [M1 maintenance branch](https://github.com/DF-wu/catalina-voice-lab-models/tree/M1)
+Open M1 fixes against the `M1` branch. For an initializer update, put its tested GHCR digest in `releases/M1.digest`. After merge, GitHub Actions copies that manifest to `:M1` and verifies the digest. Publish the next patch release (`M1.1`, `M1.2`, …) from the merged commit and record its image, model and runtime pins. To restore an earlier patch, use the pins from its release. [M1 maintenance branch](https://github.com/DF-wu/catalina-voice-lab-models/tree/M1) · [Tag publishing workflow](.github/workflows/promote-m1.yaml)
 
 ## Deployment images
 
