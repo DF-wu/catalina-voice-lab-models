@@ -24,7 +24,11 @@ docker pull ghcr.io/df-wu/catalina-voice-lab-models:service-rx570
 
 For a running TTS service, authorized operators use the Catalina Voice Lab deployment configuration. The initializer fetches the runtime and model decryption identity using an operator-supplied GitHub secret, checks the runtime archive digest, and prepares volumes for the GPU service. The application source is distributed through a private release. The encrypted model files are distributed through this repository's releases.
 
-GitHub Actions builds these images from the Dockerfiles in this repository and publishes each tag with a corresponding `<tag>-<commit>` tag. Deployments can pin the tested image digests. [Build workflow](.github/workflows/images.yaml) · [GHCR package](https://github.com/users/DF-wu/packages/container/package/catalina-voice-lab-models)
+## Build and verify
+
+GitHub Actions builds the Linux amd64 images for pull requests that change the Dockerfiles, tests, or workflows. On `master`, the workflow verifies the build and publishes the same image to GHCR as both `<tag>-<commit>` and `<tag>`. Deployments can pin the tested image digests. [Build workflow](.github/workflows/images.yaml) · [GHCR package](https://github.com/users/DF-wu/packages/container/package/catalina-voice-lab-models)
+
+The initializer test rejects an incorrect runtime checksum, installs a synthetic archive, and retries with a populated volume and an empty secret. The CUDA test launches the image's normal entrypoint with the prepared volumes mounted read-only, checks CUDA-enabled PyTorch and cuDNN, and runs a small tensor operation on the hosted runner's CPU. The fixtures are generated locally on the runner and the test containers run with networking disabled. GPU kernel execution and voice synthesis require a separate GPU validation run. [Smoke test](tests/smoke-deployment.sh) · [GitHub-hosted runner specifications](https://docs.github.com/en/actions/reference/runners/github-hosted-runners#standard-runners-for-public-repositories)
 
 ## Dependency images
 
