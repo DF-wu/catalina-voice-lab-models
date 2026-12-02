@@ -4,55 +4,44 @@ on:
   push:
     branches: [master]
     paths:
-      - .github/workflows/images.yaml
+      - .github/workflows/**
       - images/**
+      - tests/**
+  pull_request:
+    paths:
+      - .github/workflows/**
+      - images/**
+      - tests/**
   workflow_dispatch:
 
 permissions:
   contents: read
-  packages: write
-
-env:
-  IMAGE: ghcr.io/df-wu/catalina-voice-lab-models
 
 concurrency:
-  group: dependency-images
+  group: dependency-images-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  publish:
-    if: github.ref == 'refs/heads/master'
-    runs-on: ubuntu-latest
+  check:
+    if: github.event_name == 'pull_request' || github.ref != 'refs/heads/master'
     strategy:
       fail-fast: false
       matrix:
         component: [bundle, rx570, service-bundle, service-cuda, service-rx570]
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+    uses: ./.github/workflows/build-image.yaml
+    with:
+      component: ${{ matrix.component }}
 
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-
-      - name: Sign in to GitHub Container Registry
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Build and publish ${{ matrix.component }}
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: ./images
-          file: ./images/${{ matrix.component }}.Dockerfile
-          platforms: linux/amd64
-          push: true
-          tags: |
-            ${{ env.IMAGE }}:${{ matrix.component }}
-            ${{ env.IMAGE }}:${{ matrix.component }}-${{ github.sha }}
-          labels: |
-            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-            org.opencontainers.image.revision=${{ github.sha }}
+  publish:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        component: [bundle, rx570, service-bundle, service-cuda, service-rx570]
+    uses: ./.github/workflows/build-image.yaml
+    with:
+      component: ${{ matrix.component }}
+      publish: true
