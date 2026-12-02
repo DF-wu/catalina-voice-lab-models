@@ -2,6 +2,24 @@
 
 Public Docker images and CI for Catalina Voice Lab deployments. Application source and the current model decryption key are distributed through private GitHub Releases.
 
+## Milestone One (M1)
+
+`ghcr.io/df-wu/catalina-voice-lab-models:M1` is the initializer used to install the approved Catalina and Claudia voices. On a fresh deployment it uses the pinned private runtime to fetch, verify and decrypt the eight `tts-v1.1` model parts. The deployment supplies the GitHub token at initialization. [M1 release](https://github.com/DF-wu/catalina-voice-lab-models/releases/tag/M1.0) · [Encrypted model parts and checksums](https://github.com/DF-wu/catalina-voice-lab-models/releases/tag/tts-v1.1)
+
+```sh
+docker pull ghcr.io/df-wu/catalina-voice-lab-models:M1
+```
+
+For the original `M1.0` deployment, use these pins with the private project's `compose.ghcr.yaml`.
+
+| Compose variable | `M1.0` value |
+| --- | --- |
+| `CATALINA_BUNDLE_IMAGE` | `ghcr.io/df-wu/catalina-voice-lab-models@sha256:6502ec65734c729f0a55f016dc8531561d678168205b2b5c0f3b76a186c85d67` |
+| `CATALINA_RUNTIME_TAG` | `tts-runtime-c413d52b7ec5ab5def40b8c773fb43b62068e0f3` |
+| `CATALINA_RUNTIME_SHA256` | `e7c98f2d8b4dcac6878fa1bd3d136ec056faed6130043adbda8cd98483b8a4c9` |
+
+Open M1 fixes against the `M1` branch. After review and merge, publish the next patch release (`M1.1`, `M1.2`, …) from that branch, record the tested image digest and model/runtime pins in its release notes, and move the `:M1` image tag to that digest. To restore an earlier patch, use the pins from its release. [M1 maintenance branch](https://github.com/DF-wu/catalina-voice-lab-models/tree/M1)
+
 ## Deployment images
 
 The deployment images target `linux/amd64` and support anonymous pulls from GHCR.
@@ -58,6 +76,6 @@ docker pull ghcr.io/df-wu/catalina-voice-lab-models:rx570
 
 If you change `bundle.Dockerfile` or `rx570.Dockerfile`, publish that base first. Inspect its commit tag with `docker buildx imagetools inspect`, then update the matching service Dockerfile's `FROM` digest and run CI again. The CUDA service uses a pinned upstream PyTorch base.
 
-## Existing M1 model release
+## Manual model restoration
 
 The approved Catalina and Claudia M1 weights are distributed in eight encrypted `tts-v1.1` parts. For manual restoration, download the parts and SHA-256 list from that release, verify them, concatenate them in filename order, and decrypt with the identity available to authorized operators. [M1 release](https://github.com/DF-wu/catalina-voice-lab-models/releases/tag/tts-voices-m1) · [Encrypted download and SHA-256 checksums](https://github.com/DF-wu/catalina-voice-lab-models/releases/tag/tts-v1.1)
