@@ -5,11 +5,13 @@ on:
     branches: [master]
     paths:
       - .github/workflows/**
+      - deploy/**
       - images/**
       - tests/**
   pull_request:
     paths:
       - .github/workflows/**
+      - deploy/**
       - images/**
       - tests/**
   workflow_dispatch:

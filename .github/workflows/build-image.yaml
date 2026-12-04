@@ -33,7 +33,9 @@ jobs:
 
       - name: Test initializer
         if: inputs.component == 'service-bundle'
-        run: bash tests/smoke-deployment.sh "$IMAGE:$COMPONENT-$GITHUB_SHA"
+        run: |
+          bash tests/smoke-deployment.sh "$IMAGE:$COMPONENT-$GITHUB_SHA"
+          bash tests/smoke-key-deploy.sh "$IMAGE:$COMPONENT-$GITHUB_SHA"
 
       - name: Test CUDA image with initialized volumes
         if: inputs.component == 'service-cuda'
