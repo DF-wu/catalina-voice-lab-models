@@ -8,6 +8,8 @@ Start with the M1.1 deployment guide. It covers obtaining the private key, start
 
 The rest of this page covers container images, GitHub Actions, and manual model restoration.
 
+Version names, branches, and release steps are described in [RELEASING.md](RELEASING.md).
+
 ## Deployment images
 
 The deployment images target `linux/amd64` and support anonymous pulls from GHCR.
