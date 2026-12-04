@@ -2,6 +2,12 @@
 
 Public Docker images and CI for Catalina Voice Lab deployments. Application source and the current model decryption key are distributed through private GitHub Releases.
 
+## M1 deployment
+
+Start with the M1.1 deployment guide. It covers obtaining the private key, starting the service, choosing a voice model, and making a test speech request. The Linux host pulls the images and encrypted files anonymously and uses one `CATALINA_MODEL_KEY`. [Deployment guide](https://github.com/DF-wu/catalina-voice-lab-models/tree/M1#milestone-one-m1) · [M1 releases](https://github.com/DF-wu/catalina-voice-lab-models/releases) · [Private key document](https://github.com/DF-wu/catalina-voice-lab/releases/download/tts-v1-keys/M1-DEPLOYMENT-KEY.md)
+
+The rest of this page covers container images, GitHub Actions, and manual model restoration.
+
 ## Deployment images
 
 The deployment images target `linux/amd64` and support anonymous pulls from GHCR.
@@ -18,7 +24,7 @@ docker pull ghcr.io/df-wu/catalina-voice-lab-models:service-cuda
 docker pull ghcr.io/df-wu/catalina-voice-lab-models:service-rx570
 ```
 
-To start the TTS service, use the deployment configuration from the private project or the RTX 3080 stack recipe in `myServices`. The initializer uses an operator-supplied GitHub token with `Contents: Read` access to fetch the private runtime archive and model decryption key. Docker pulls the images anonymously. [Private deployment guide](https://github.com/DF-wu/catalina-voice-lab/blob/master/runtime/deploy/public-ghcr.md) · [RTX 3080 stack](https://github.com/DF-wu/myServices/tree/master/catalina-tts)
+M1 deployments use digest-pinned images configured by Compose. [M1 deployment](#m1-deployment)
 
 ## Build and verify
 
