@@ -3,21 +3,21 @@ set -euo pipefail
 
 unset GH_TOKEN GITHUB_TOKEN CATALINA_MODEL_KEY
 identity=/run/secrets/model_key
-sha=${CATALINA_RUNTIME_SHA256:?Set CATALINA_RUNTIME_SHA256 to the encrypted runtime SHA-256}
-if [[ ! $sha =~ ^[0-9a-f]{64}$ ]]; then
-  echo 'CATALINA_RUNTIME_SHA256 must be 64 lowercase hex digits.' >&2
-  exit 2
-fi
-
-runtime=/runtime/$sha
-models=/models/tts-v1
 stage=''
 cleanup() {
   if [[ -n $stage ]]; then
     rm -rf -- "$stage"
   fi
 }
-trap 'cleanup; rm -f -- "$identity"' EXIT
+trap 'rm -f -- "$identity"; cleanup' EXIT
+
+sha=${CATALINA_RUNTIME_SHA256:?Set CATALINA_RUNTIME_SHA256 to the encrypted runtime SHA-256}
+if [[ ! $sha =~ ^[0-9a-f]{64}$ ]]; then
+  echo 'CATALINA_RUNTIME_SHA256 must be 64 lowercase hex digits.' >&2
+  exit 2
+fi
+runtime=/runtime/$sha
+models=/models/tts-v1
 
 require_identity() {
   if [[ ! -s $identity ]]; then

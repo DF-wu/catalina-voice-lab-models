@@ -88,6 +88,8 @@ expect_failure 'Could not decrypt' "$sha"
 # Compose writes the environment value as-is, including single-line values.
 identity_line=$(sed -n '/^AGE-SECRET-KEY-1/p' "$work/identity")
 printf '%s' "$identity_line" > "$secret"
+expect_failure 'must be 64 lowercase hex digits' invalid
+printf '%s' "$identity_line" > "$secret"
 printf -v wrong_sha '%064d' 0
 expect_failure 'SHA-256 mismatch' "$wrong_sha"
 printf '%s' "$identity_line" > "$secret"
