@@ -1,0 +1,102 @@
+name: catalina-tts-ghcr
+
+x-runtime-sha: &runtime-sha "${CATALINA_RUNTIME_SHA256:-a4288308a940698f1c3fc495909c9ff6739ae713de17efb7645b016b00ff778c}"
+
+x-tts: &tts
+  platform: linux/amd64
+  init: true
+  restart: unless-stopped
+  read_only: true
+  user: "${CATALINA_UID:-1000}:${CATALINA_GID:-1000}"
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  cpus: "${CATALINA_THREADS:-8}"
+  mem_limit: 22g
+  memswap_limit: 22g
+  pids_limit: 256
+  shm_size: 1g
+  tmpfs:
+    - /tmp:size=2g,mode=1777
+    - /work:size=512m,mode=1777
+  environment:
+    CATALINA_MODEL: "${CATALINA_MODEL:-kanna}"
+    CATALINA_VOICE_CONFIG: "${CATALINA_VOICE_CONFIG:-voice.json}"
+    CATALINA_API_VOICE: "${CATALINA_API_VOICE:-alloy}"
+    OMP_NUM_THREADS: "${CATALINA_THREADS:-8}"
+    MKL_NUM_THREADS: "${CATALINA_THREADS:-8}"
+    OPENBLAS_NUM_THREADS: "${CATALINA_THREADS:-8}"
+  ports:
+    - "127.0.0.1:${CATALINA_TTS_PORT:-8000}:8000"
+  depends_on:
+    bundle:
+      condition: service_completed_successfully
+  volumes:
+    - type: volume
+      source: runtime
+      target: /lab/runtime
+      read_only: true
+      volume:
+        nocopy: true
+        subpath: *runtime-sha
+    - type: volume
+      source: models
+      target: /bundle
+      read_only: true
+      volume:
+        nocopy: true
+        subpath: tts-v1
+  healthcheck:
+    test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3).close()"]
+    interval: 10s
+    timeout: 5s
+    retries: 6
+    start_period: 30s
+
+services:
+  bundle:
+    entrypoint: [bash, /bootstrap/seed-runtime.sh]
+    profiles: [rtx3080, rx570]
+    platform: linux/amd64
+    image: "${CATALINA_BUNDLE_IMAGE:-ghcr.io/df-wu/catalina-voice-lab-models@sha256:6502ec65734c729f0a55f016dc8531561d678168205b2b5c0f3b76a186c85d67}"
+    init: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs:
+      - /tmp:size=32m,mode=1777
+    environment:
+      CATALINA_RUNTIME_URL: "${CATALINA_RUNTIME_URL:-https://github.com/DF-wu/catalina-voice-lab-models/releases/download/M1.1/catalina-runtime.tar.gz.age}"
+      CATALINA_RUNTIME_SHA256: *runtime-sha
+    secrets:
+      - source: model_key
+        mode: 0400
+    volumes:
+      - ./seed-runtime.sh:/bootstrap/seed-runtime.sh:ro
+      - runtime:/runtime
+      - models:/models
+  rtx3080:
+    <<: *tts
+    profiles: [rtx3080]
+    image: "${CATALINA_CUDA_IMAGE:-ghcr.io/df-wu/catalina-voice-lab-models@sha256:b8091fc07bf4e0283e25744459036de253eac18137ebd0c2e8bfa5a9f2a6af42}"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ["${CATALINA_NVIDIA_DEVICE:-0}"]
+              capabilities: [gpu]
+  rx570:
+    <<: *tts
+    profiles: [rx570]
+    image: "${CATALINA_RX570_IMAGE:-ghcr.io/df-wu/catalina-voice-lab-models@sha256:7df8eb18c307a8703963f4e1feaa33bdb4e514490f478a15385237a02a1ebccd}"
+    devices:
+      - "${CATALINA_RX570_RENDER:-/dev/dri/renderD128}:/dev/dri/renderD128:rw"
+    group_add:
+      - "${CATALINA_RX570_GID:-987}"
+
+secrets:
+  model_key:
+    environment: CATALINA_MODEL_KEY
+
+volumes:
+  runtime:
+  models:

@@ -1,0 +1,36 @@
+services:
+  rtx3080:
+    deploy: !reset {}
+    environment:
+      CUDA_VISIBLE_DEVICES: "0"
+      NVIDIA_VISIBLE_DEVICES: void
+      LD_LIBRARY_PATH: /driver:/opt/conda/lib:/usr/local/cuda/lib64
+    devices:
+      - /dev/nvidia0:/dev/nvidia0:rw
+      - /dev/nvidiactl:/dev/nvidiactl:rw
+      - /dev/nvidia-uvm:/dev/nvidia-uvm:rw
+    volumes:
+      - type: bind
+        source: "${CATALINA_NVIDIA_LIB_DIR:-/usr/lib}/libcuda.so.1"
+        target: /driver/libcuda.so.1
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: "${CATALINA_NVIDIA_LIB_DIR:-/usr/lib}/libnvidia-ml.so.1"
+        target: /driver/libnvidia-ml.so.1
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: "${CATALINA_NVIDIA_LIB_DIR:-/usr/lib}/libnvidia-ptxjitcompiler.so.1"
+        target: /driver/libnvidia-ptxjitcompiler.so.1
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: "${CATALINA_NVIDIA_LIB_DIR:-/usr/lib}/libnvidia-nvvm.so.4"
+        target: /driver/libnvidia-nvvm.so.4
+        read_only: true
+        bind:
+          create_host_path: false

@@ -4,13 +4,25 @@ Public Docker images and CI for Catalina Voice Lab deployments. Application sour
 
 ## Milestone One (M1)
 
-`ghcr.io/df-wu/catalina-voice-lab-models:M1` is the initializer used to install the approved Catalina and Claudia voices. On a fresh deployment it uses the pinned private runtime to fetch, verify and decrypt the eight `tts-v1.1` model parts. The deployment supplies the GitHub token at initialization. [M1 release](https://github.com/DF-wu/catalina-voice-lab-models/releases/tag/M1.0) · [Encrypted model parts and checksums](https://github.com/DF-wu/catalina-voice-lab-models/releases/tag/tts-v1.1)
+`M1.1` uses one `age` identity to decrypt both the runtime and the M1 voice models. The Compose file, GPU images, encrypted runtime and eight encrypted model parts are available for anonymous download. An authorized operator fetches `tts-v1.agekey` once from the private key release and keeps it in their secret store. [M1.1 release](https://github.com/DF-wu/catalina-voice-lab-models/releases/tag/M1.1) · [Private key release](https://github.com/DF-wu/catalina-voice-lab/releases/tag/tts-v1-keys)
 
-```sh
-docker pull ghcr.io/df-wu/catalina-voice-lab-models:M1
+```bash
+git clone --branch M1.1 --depth 1 https://github.com/DF-wu/catalina-voice-lab-models.git
+cd catalina-voice-lab-models/deploy
+read -rsp 'M1 age identity: ' CATALINA_MODEL_KEY
+printf '\n'
+export CATALINA_MODEL_KEY
+docker compose up --wait rtx3080
+unset CATALINA_MODEL_KEY
 ```
 
-For the original `M1.0` deployment, use these pins with the private project's `compose.ghcr.yaml`.
+Paste the `AGE-SECRET-KEY-…` line from the identity. Compose passes it as a secret to the one-shot initializer. Keep the environment value empty when recreating the same deployment from verified volumes (`CATALINA_MODEL_KEY= docker compose up --wait rtx3080`). A fresh volume requires the identity again. The local volumes store the decrypted runtime and weights so the service can read them.
+
+The default model is `kanna`. Set `CATALINA_MODEL=natsume` to deploy Natsume. Each deployment loads one model at startup and serves it at `http://127.0.0.1:8000/v1/audio/speech`. Use `voice: alloy` or omit `voice`. Use separate Compose project names and ports for two deployments.
+
+The example uses the NVIDIA Container Toolkit. On Evergarden, add `-f compose.yaml -f evergarden.override.yaml` before `up`. For an RX 570, set `CATALINA_RX570_RENDER` to its render node and `CATALINA_RX570_GID` to that device's group ID, then run `docker compose up --wait rx570`. [Compose configuration](deploy/compose.yaml)
+
+For the original `M1.0` token-based deployment, use these pins with the private project's Compose revision documented in that release. [M1.0 release](https://github.com/DF-wu/catalina-voice-lab-models/releases/tag/M1.0)
 
 | Compose variable | `M1.0` value |
 | --- | --- |
@@ -36,7 +48,7 @@ docker pull ghcr.io/df-wu/catalina-voice-lab-models:service-cuda
 docker pull ghcr.io/df-wu/catalina-voice-lab-models:service-rx570
 ```
 
-To start the TTS service, use the deployment configuration from the private project or the RTX 3080 stack recipe in `myServices`. The initializer uses an operator-supplied GitHub token with `Contents: Read` access to fetch the private runtime archive and model decryption key. Docker pulls the images anonymously. [Private deployment guide](https://github.com/DF-wu/catalina-voice-lab/blob/master/runtime/deploy/public-ghcr.md) · [RTX 3080 stack](https://github.com/DF-wu/myServices/tree/master/catalina-tts)
+Use the M1.1 Compose configuration above to start the service with the public images and the deployment identity. [Compose configuration](deploy/compose.yaml)
 
 ## Build and verify
 
