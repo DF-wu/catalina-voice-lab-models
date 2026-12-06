@@ -54,6 +54,12 @@ jobs:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          # Release tags such as M2.0-cuda never move: a rerun must not replace a published image.
+          if [[ $PUSH_TAG =~ ^M[0-9]+\.[0-9]+- ]] &&
+            docker buildx imagetools inspect "$IMAGE:$PUSH_TAG" >/dev/null 2>&1; then
+            echo "$IMAGE:$PUSH_TAG is already published. Tag a new patch release instead." >&2
+            exit 1
+          fi
           docker tag "catalina-ci:$TARGET" "$IMAGE:$PUSH_TAG"
           docker push "$IMAGE:$PUSH_TAG"
           docker logout ghcr.io

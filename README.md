@@ -6,7 +6,7 @@ The current release is **M2**. [Releases](https://github.com/DF-wu/catalina-voic
 
 ## Deploy
 
-You need a Linux x86-64 host with Docker Engine 26 or later and the Compose plugin, about 15 GiB of free disk space, and the age identity: the line that starts with `AGE-SECRET-KEY-` in the private key document. [Private key document](https://github.com/DF-wu/catalina-voice-lab/releases/download/tts-v1-keys/M1-DEPLOYMENT-KEY.md)
+You need a Linux x86-64 host with Docker Engine 28 or later and the Compose plugin, about 15 GiB of free disk space, and the age identity: the line that starts with `AGE-SECRET-KEY-` in the private key document. [Private key document](https://github.com/DF-wu/catalina-voice-lab/releases/download/tts-v1-keys/M1-DEPLOYMENT-KEY.md)
 
 1. Pick the recipe for your GPU.
 
@@ -30,7 +30,7 @@ On the first start the container downloads the encrypted release (about 4.6 GiB)
 
 ## Use the API
 
-The OpenAI Base URL is `http://127.0.0.1:8000/v1` on the host, or `http://catalina-tts:8000/v1` from a container in the same Compose project. Any API key value works. The recipes publish the port on loopback only, because the API has no authentication.
+The OpenAI Base URL is `http://127.0.0.1:8000/v1` on the host, or `http://catalina-tts:8000/v1` from a container in the same Compose project. Any API key value works. The recipes publish the port on loopback only, because the API has no authentication. Docker Engine releases before 28.0 let hosts on the same network segment reach loopback-published ports, and hosts that run firewalld need 28.3.3 or later. [Docker 28.0 release notes](https://docs.docker.com/engine/release-notes/28/#2800)
 
 ```bash
 curl --fail http://127.0.0.1:8000/health

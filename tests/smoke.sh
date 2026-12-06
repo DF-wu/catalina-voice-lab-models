@@ -113,10 +113,16 @@ output=$(start release.lock "${fixture[@]}" -e "CATALINA_MODEL_KEY=$key" 2>&1) |
 [[ $output == *'check: ok'* ]] || { printf '%s\n' "$output" >&2; exit 1; }
 echo 'ok - installed the release with the key'
 
-# No key and no fixture mount: the installed release must be reused as is.
+# No key and no fixture mount: the installed release must be reused as is, and files left by an
+# interrupted start are removed.
+docker run --rm --network none -v "$volume:/data" --entrypoint bash "$image" -c \
+  'mkdir -p /data/downloads /data/archives/old-000000000000 && touch /data/downloads/leftover'
 output=$(start release.lock 2>&1) || { printf '%s\n' "$output" >&2; exit 1; }
 [[ $output == *'check: ok'* && $output != *Installing* ]] || { printf '%s\n' "$output" >&2; exit 1; }
-echo 'ok - reused the installed release without the key or downloads'
+docker run --rm --network none -v "$volume:/data" --entrypoint bash "$image" -c \
+  'test ! -e /data/downloads && test ! -e /data/archives/old-000000000000' ||
+  { echo 'FAIL: leftover files were kept' >&2; exit 1; }
+echo 'ok - reused the installed release without the key or downloads, and removed leftovers'
 
 # A patch that changes only the runtime installs that archive alone: the base and voices parts
 # are not mounted, so they must come from the volume. Without the key the patch is refused.

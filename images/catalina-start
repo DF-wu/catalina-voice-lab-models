@@ -157,16 +157,19 @@ extract_archive() {
 install_release() {
   exec 9>"$data/.lock"
   flock 9
-  [[ -d $target ]] && return 0
+  if [[ -d $target ]]; then
+    # A container stopped right after installing may have left files behind.
+    remove_unused
+    return 0
+  fi
   # A stopped container can leave a staging directory behind.
   rm -rf -- "$data"/.stage.*
   mkdir -p -- "$data/downloads" "$data/archives" "$data/releases"
   stage=$(mktemp -d "$data/.stage.XXXXXXXX")
 
-  local id entry src dest missing=() keep=()
+  local id entry src dest missing=()
   for id in "${archives[@]}"; do
-    keep+=("$(archive_dir "$id")")
-    [[ -d ${keep[-1]} ]] || missing+=("$id")
+    [[ -d $(archive_dir "$id") ]] || missing+=("$id")
   done
   if ((${#missing[@]} > 0)); then
     say "Installing release $release into $data: ${missing[*]}."
@@ -201,15 +204,23 @@ install_release() {
   cp -- "$lock" "$stage/release/release.lock"
   mv -T -- "$stage/release" "$target"
 
-  # Keep only the installed release and its archives.
-  find "$data/releases" -mindepth 1 -maxdepth 1 ! -path "$target" -exec rm -rf -- {} +
-  local dir
-  for dir in "$data"/archives/*; do
-    [[ " ${keep[*]} " == *" $dir "* ]] || rm -rf -- "$dir"
-  done
-  rm -rf -- "$data/downloads" "$stage"
+  rm -rf -- "$stage"
   stage=''
+  remove_unused
   say "Release $release is installed."
+}
+
+# Keeps only the installed release and its archives. Runs under the lock and needs no key.
+remove_unused() {
+  local id dir keep=()
+  for id in "${archives[@]}"; do
+    keep+=("$(archive_dir "$id")")
+  done
+  find "$data/releases" -mindepth 1 -maxdepth 1 ! -path "$target" -exec rm -rf -- {} +
+  for dir in "$data"/archives/*; do
+    [[ ! -e $dir || " ${keep[*]} " == *" $dir "* ]] || rm -rf -- "$dir"
+  done
+  rm -rf -- "$data/downloads" "$data"/.stage.*
 }
 
 if [[ -z ${CATALINA_RUNTIME_DIR:-} || -z ${CATALINA_BUNDLE_DIR:-} ]]; then
