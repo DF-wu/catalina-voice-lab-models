@@ -27,7 +27,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        component: [bundle, rx570, service-bundle, service-cuda, service-rx570]
+        component: [bundle, rx570, service-bundle, service-cuda, service-p4, service-rx570]
     uses: ./.github/workflows/build-image.yaml
     with:
       component: ${{ matrix.component }}
@@ -40,7 +40,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        component: [bundle, rx570, service-bundle, service-cuda, service-rx570]
+        component: [bundle, rx570, service-bundle, service-cuda, service-p4, service-rx570]
     uses: ./.github/workflows/build-image.yaml
     with:
       component: ${{ matrix.component }}

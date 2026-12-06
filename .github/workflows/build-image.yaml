@@ -36,7 +36,7 @@ jobs:
         run: bash tests/smoke-deployment.sh "$IMAGE:$COMPONENT-$GITHUB_SHA"
 
       - name: Test CUDA image with initialized volumes
-        if: inputs.component == 'service-cuda'
+        if: inputs.component == 'service-cuda' || inputs.component == 'service-p4'
         run: |
           docker buildx build --builder default --load --platform linux/amd64 \
             --file images/service-bundle.Dockerfile --tag catalina-ci:bundle images

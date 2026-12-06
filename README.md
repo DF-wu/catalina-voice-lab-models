@@ -17,12 +17,14 @@ The deployment images target `linux/amd64` and support anonymous pulls from GHCR
 | Tag | Role |
 | --- | --- |
 | `service-bundle` | One-shot initialization of the runtime and model volumes |
-| `service-cuda` | NVIDIA CUDA TTS service |
+| `service-cuda` | NVIDIA CUDA TTS service for Turing and newer GPUs (RTX 20 series and later) |
+| `service-p4` | NVIDIA CUDA TTS service for Pascal GPUs such as the Tesla P4, running FP16 by default |
 | `service-rx570` | AMD RX 570 Vulkan TTS service |
 
 ```sh
 docker pull ghcr.io/df-wu/catalina-voice-lab-models:service-bundle
 docker pull ghcr.io/df-wu/catalina-voice-lab-models:service-cuda
+docker pull ghcr.io/df-wu/catalina-voice-lab-models:service-p4
 docker pull ghcr.io/df-wu/catalina-voice-lab-models:service-rx570
 ```
 
@@ -30,12 +32,13 @@ M1 deployments use digest-pinned images configured by Compose. [M1 deployment](#
 
 ## Build and verify
 
-GitHub Actions builds all five Linux amd64 images when a pull request changes `images/`, `tests/`, or `.github/workflows/`. Pull requests and manual runs on other branches have read-only repository access. A qualifying push to `master` or a manual run on `master` gives the publishing job `packages: write`. Each job publishes its locally built image as `<tag>-<commit>` and then advances `<tag>`. [Workflow](.github/workflows/images.yaml) · [GHCR package](https://github.com/users/DF-wu/packages/container/package/catalina-voice-lab-models)
+GitHub Actions builds all six Linux amd64 images when a pull request changes `images/`, `tests/`, or `.github/workflows/`. Pull requests and manual runs on other branches have read-only repository access. A qualifying push to `master` or a manual run on `master` gives the publishing job `packages: write`. Each job publishes its locally built image as `<tag>-<commit>` and then advances `<tag>`. [Workflow](.github/workflows/images.yaml) · [GHCR package](https://github.com/users/DF-wu/packages/container/package/catalina-voice-lab-models)
 
 | Image | CI verification |
 | --- | --- |
 | `service-bundle` | Rejects an incorrect runtime checksum, installs a synthetic runtime and model fixture, then reuses the prepared volumes without a token. |
 | `service-cuda` | Starts the normal entrypoint with initialized volumes mounted read-only, loads CUDA-enabled PyTorch and cuDNN, and runs a CPU tensor operation. |
+| `service-p4` | Runs the same check, confirms the PyTorch build includes Pascal (`sm_60`) kernels, and confirms that its CUDA 12.6 torchaudio takes precedence over the bundled CUDA 12.8 build. |
 | `bundle`, `rx570`, `service-rx570` | Builds the image. |
 
 The fixture containers run with networking disabled and use generated test data. GPU kernels and voice synthesis require a separate GPU test. [Smoke test](tests/smoke-deployment.sh) · [GitHub-hosted runner specifications](https://docs.github.com/en/actions/reference/runners/github-hosted-runners#standard-runners-for-public-repositories)
