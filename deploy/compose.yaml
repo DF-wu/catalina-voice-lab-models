@@ -3,6 +3,8 @@ name: catalina-tts-ghcr
 x-runtime-sha: &runtime-sha "${CATALINA_RUNTIME_SHA256:-6903ce04056ba35eaf5eba8fd45861bdc02875f25546288637e7936ab09eb3b5}"
 
 x-tts: &tts
+  # The image tags move with each M1 patch; check for a newer image on every up.
+  pull_policy: always
   platform: linux/amd64
   init: true
   restart: unless-stopped
@@ -59,6 +61,7 @@ services:
     entrypoint: [bash, /bootstrap/seed-runtime.sh]
     profiles: [rtx3080, p4, rx570]
     platform: linux/amd64
+    pull_policy: always
     image: "${CATALINA_BUNDLE_IMAGE:-ghcr.io/df-wu/catalina-voice-lab-models:service-bundle-M1}"
     init: true
     cap_drop: [ALL]

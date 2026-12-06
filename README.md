@@ -92,7 +92,7 @@ docker compose --profile rtx3080 down
 CATALINA_MODEL_KEY= docker compose up --wait rtx3080
 ```
 
-同一版部署可重用已驗證的執行程式和模型磁碟區。若確定要刪除這兩個磁碟區，在 `down` 加上 `--volumes`。下次啟動會重新下載，並再次要求金鑰。
+每次 `up` 都會檢查 `<元件>-M1` tag 是否已移到新的修補版，有就自動更新映像，所以主機需要能連到 GHCR。同一版部署可重用已驗證的執行程式和模型磁碟區。若確定要刪除這兩個磁碟區，在 `down` 加上 `--volumes`。下次啟動會重新下載，並再次要求金鑰。
 
 如果首次啟動失敗，先看 `docker compose --profile rtx3080 logs bundle`。執行程式下載、雜湊校驗和解密錯誤會記在 `bundle` 容器日誌。
 
