@@ -19,7 +19,6 @@ jobs:
     timeout-minutes: 10
     outputs:
       release: ${{ steps.plan.outputs.release }}
-      newest: ${{ steps.plan.outputs.newest }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -35,9 +34,7 @@ jobs:
           release=${BASH_REMATCH[1]}
           [[ -f releases/$release.lock ]] || { echo "releases/$release.lock does not exist at $TAG" >&2; exit 1; }
           bash tests/check-release.sh
-          newest=$(git tag --list "$release.*" | grep -E "^$release\.[0-9]+$" | sort -V | tail -n 1)
           echo "release=$release" >>"$GITHUB_OUTPUT"
-          echo "newest=$([[ $newest == "$TAG" ]] && echo true || echo false)" >>"$GITHUB_OUTPUT"
 
   images:
     needs: plan
@@ -58,6 +55,10 @@ jobs:
     needs: [plan, images]
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # One promotion per release line at a time, so an older patch cannot move the tags back.
+    concurrency:
+      group: promote-${{ needs.plan.outputs.release }}
+      cancel-in-progress: false
     permissions:
       contents: write
       packages: write
@@ -65,14 +66,25 @@ jobs:
       IMAGE: ghcr.io/df-wu/catalina-voice-lab-models
       TAG: ${{ github.ref_name }}
       RELEASE: ${{ needs.plan.outputs.release }}
-      NEWEST: ${{ needs.plan.outputs.newest }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
+      # Checked now rather than when the build started, because a newer patch may have been tagged.
+      - name: Check that this is the newest patch
+        id: newest
+        run: |
+          newest=$(git ls-remote --tags --refs origin "refs/tags/$RELEASE.*" | sed 's|.*refs/tags/||' |
+            grep -E "^$RELEASE\.[0-9]+$" | sort -V | tail -n 1)
+          echo "Newest $RELEASE patch: $newest"
+          echo "newest=$([[ $newest == "$TAG" ]] && echo true || echo false)" >>"$GITHUB_OUTPUT"
+          # Only the newest release of the newest voice version is marked Latest.
+          latest=$(git ls-remote --tags --refs origin 'refs/tags/M*' | sed 's|.*refs/tags/||' |
+            grep -E '^M[0-9]+\.[0-9]+$' | sort -V | tail -n 1)
+          echo "latest=$([[ $latest == "$TAG" ]] && echo true || echo false)" >>"$GITHUB_OUTPUT"
       - name: Move the release-line tags
-        if: needs.plan.outputs.newest == 'true'
+        if: steps.newest.outputs.newest == 'true'
         run: |
           printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           for target in cuda p4 rx570; do
@@ -82,6 +94,9 @@ jobs:
           done
           docker logout ghcr.io
       - name: Create the GitHub release
+        env:
+          NEWEST: ${{ steps.newest.outputs.newest }}
+          LATEST: ${{ steps.newest.outputs.latest }}
         run: |
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "Release $TAG already exists."
@@ -106,4 +121,4 @@ jobs:
             cat "releases/$RELEASE.lock"
             echo '```'
           } >notes.md
-          gh release create "$TAG" --verify-tag --title "$TAG" --notes-file notes.md --latest="$NEWEST"
+          gh release create "$TAG" --verify-tag --title "$TAG" --notes-file notes.md --latest="$LATEST"

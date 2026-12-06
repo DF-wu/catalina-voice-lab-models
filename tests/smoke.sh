@@ -118,6 +118,24 @@ output=$(start release.lock 2>&1) || { printf '%s\n' "$output" >&2; exit 1; }
 [[ $output == *'check: ok'* && $output != *Installing* ]] || { printf '%s\n' "$output" >&2; exit 1; }
 echo 'ok - reused the installed release without the key or downloads'
 
+# A patch that changes only the runtime installs that archive alone: the base and voices parts
+# are not mounted, so they must come from the volume. Without the key the patch is refused.
+mkdir -p "$work/patch"
+docker run --rm --network none --user "$(id -u):$(id -g)" -v "$work:/w" -w /w --entrypoint bash "$image" -euc '
+  printf "# patch\n" >>src/runtime/runtime/check.py
+  tar -C src/runtime -cz runtime | age -r "$(age-keygen -y key)" >patch/runtime.age
+'
+runtime_sha=$(sha256sum <"$work/patch/runtime.age" | cut -c1-64)
+sed -e 's/^release FIXTURE$/release FIXTURE-PATCH/' \
+  -e 's|^part [0-9a-f]\{64\} file:///fixture/runtime.age$|part '"$runtime_sha"' file:///fixture/runtime.age|' \
+  "$work/release.lock" >"$work/patch.lock"
+expect_failure 'Release FIXTURE-PATCH is not installed' patch.lock -v "$work/patch:/fixture:ro"
+output=$(start patch.lock -v "$work/patch:/fixture:ro" -e "CATALINA_MODEL_KEY=$key" 2>&1) ||
+  { printf '%s\n' "$output" >&2; exit 1; }
+[[ $output == *'check: ok'* && $output == *'Installing release FIXTURE-PATCH into /data: runtime.'* ]] ||
+  { printf '%s\n' "$output" >&2; exit 1; }
+echo 'ok - installed a runtime patch from the volume and one new archive'
+
 # A development checkout and bundle, mounted read-only, need neither the key nor the volume.
 docker volume rm "$volume" >/dev/null
 docker volume create "$volume" >/dev/null

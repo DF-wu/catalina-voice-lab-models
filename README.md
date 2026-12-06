@@ -26,7 +26,7 @@ You need a Linux x86-64 host with Docker Engine 26 or later and the Compose plug
    docker compose -f compose.yaml up -d
    ```
 
-On the first start the container downloads the encrypted release (about 4.6 GiB), checks it, decrypts it with the key, and installs it in the `data` volume. This takes two to five minutes; the container becomes healthy when the voice is loaded. Later starts reuse the volume, take about 20 seconds, and need no key, so you can clear `CATALINA_MODEL_KEY` afterwards.
+On the first start the container downloads the encrypted release (about 4.6 GiB), checks it, decrypts it with the key, and installs it in the `data` volume. This takes two to five minutes; the container becomes healthy when the voice is loaded. Later starts reuse the volume and take about 20 seconds. Keep `CATALINA_MODEL_KEY` in the stack environment: a patch release that brings a new encrypted archive, such as a runtime fix, needs it to install that archive. Without the key, an installed release keeps starting, but a deployment that pulls such a patch fails until the key is supplied.
 
 ## Use the API
 
@@ -54,7 +54,7 @@ The service synthesizes one request at a time and answers HTTP 503 while busy; r
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `CATALINA_MODEL_KEY` | empty | The age identity. Needed only while a release is being installed |
+| `CATALINA_MODEL_KEY` | empty | The age identity. Used only while installing an archive that is not in the volume yet |
 | `CATALINA_MODEL` | `kanna` | `kanna` for Catalina, `natsume` for Claudia. The voice stays loaded until the container stops |
 | `CATALINA_TTS_PORT` | `8000` | Host port |
 | `CATALINA_NVIDIA_DEVICE` | `0` | NVIDIA GPU index or UUID from `nvidia-smi -L` |
@@ -70,26 +70,26 @@ The Tesla P4 is passively cooled and slows down above about 88 °C, so keep the 
 
 ## Upgrade and roll back
 
-`M2-<gpu>` follows the latest patch of M2, and the recipes pull on every deployment, so patch releases arrive when you redeploy. A patch never changes the voices, so the volume is reused and no key is needed.
+`M2-<gpu>` follows the latest patch of M2, and the recipes pull on every deployment, so patch releases arrive when you redeploy. A patch never changes the voices. Archives already in the volume are reused, so a patch only downloads and decrypts what it changes, usually the small runtime archive, with the key from the stack environment.
 
-A new voice version changes the tag, for example from `M2-cuda` to `M3-cuda`. Supply `CATALINA_MODEL_KEY` again for that first start; the container installs the new release and then deletes the old one from the volume.
+A new voice version changes the tag, for example from `M2-cuda` to `M3-cuda`. The container installs the new release and then deletes the old release and the archives it no longer needs from the volume.
 
-To stay on one patch or roll back to it, use its fixed tag, such as `M2.0-cuda`. Rolling back to an earlier voice version downloads that release again and needs the key.
+To stay on one patch or roll back to it, use its fixed tag, such as `M2.0-cuda`. Rolling back to an earlier voice version downloads its archives again.
 
 ## How it works
 
 ```mermaid
 flowchart LR
-  R[GitHub Releases<br>age-encrypted archives] -->|first start: download,<br>check SHA-256, decrypt| V[(data volume<br>/data/releases/M2-…)]
+  R[GitHub Releases<br>age-encrypted archives] -->|first start: download,<br>check SHA-256, decrypt| V[(data volume<br>/data/archives, /data/releases)]
   I[Image M2-gpu<br>runtime environment<br>+ releases/M2.lock] --> C[catalina-start]
   K[CATALINA_MODEL_KEY] --> C
   C --> V
   V --> S[TTS service :8000]
 ```
 
-Each image contains a GPU runtime environment and the release lock, [`releases/M2.lock`](releases/M2.lock), which lists the encrypted archives with their SHA-256. On start, [`catalina-start`](images/catalina-start) installs the release if the volume does not have it yet, removes the key from the environment, and starts the service with the installed runtime and voices.
+Each image contains a GPU runtime environment and the release lock, [`releases/M2.lock`](releases/M2.lock), which lists the encrypted archives with their SHA-256. On start, [`catalina-start`](images/catalina-start) installs the release if the volume does not have it yet: it decrypts each archive that is missing into `/data/archives/`, assembles the release from hard links to them, removes the key from the environment, and starts the service with the installed runtime and voices.
 
-The key never reaches the service process, but it stays in the container configuration while it is set. Anyone with access to Docker or to the volume can read the decrypted voices, so give API consumers network access only.
+The key never reaches the service process, but it is visible in the container configuration to anyone with access to Docker. Anyone with access to Docker or to the volume can read the decrypted voices, so give API consumers network access only.
 
 ## Troubleshooting
 
@@ -127,7 +127,7 @@ The `service-*-M1` and older tags belong to the M1 deployments and are no longer
 
 ## Build and test
 
-GitHub Actions checks every pull request: the release locks against the SHA-256 that GitHub reports for each asset, the Compose recipes, the shell scripts, and a build of every image followed by [`tests/smoke.sh`](tests/smoke.sh). The smoke test installs an encrypted fixture release without a network or GPU and checks the rejected cases (no key, wrong key, corrupt part), reuse without the key, and the image's PyTorch environment. Pushes to `master` publish the `edge-*` images; release tags publish the release images. [Workflows](.github/workflows) · [Releasing](RELEASING.md)
+GitHub Actions checks every pull request: the release locks against the SHA-256 that GitHub reports for each asset, the Compose recipes, the shell scripts, and a build of every image followed by [`tests/smoke.sh`](tests/smoke.sh). The smoke test installs an encrypted fixture release without a network or GPU and checks the rejected cases (no key, wrong key, corrupt part), reuse without the key, a runtime-only patch, a mounted development runtime, and the image's PyTorch environment. Pushes to `master` publish the `edge-*` images; release tags publish the release images. [Workflows](.github/workflows) · [Releasing](RELEASING.md)
 
 To build and test an image locally:
 

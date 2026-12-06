@@ -79,7 +79,7 @@ load_identity() {
     key=$(<"$CATALINA_MODEL_KEY_FILE")
   fi
   if [[ -z $key ]]; then
-    fail "Release $release is not installed in $data yet. Set CATALINA_MODEL_KEY to the age identity (the AGE-SECRET-KEY-... line) for the first start; it can be removed afterwards." 2
+    fail "Release $release is not installed in $data yet. Set CATALINA_MODEL_KEY to the age identity (the AGE-SECRET-KEY-... line) so it can be installed." 2
   fi
   (umask 077 && printf '%s\n' "$key" >"$identity")
   # age-keygen 1.0 exits with 0 even when it rejects the input, so check its output instead.
@@ -106,10 +106,18 @@ fetch_part() {
   mv -f -- "$file.download" "$file"
 }
 
-# Downloads the parts of every archive in parallel.
-fetch_all() {
+# Each archive is kept extracted under /data/archives/<id>-<hash of its lock lines>, so a release
+# that changes one archive, such as a runtime patch, only downloads and decrypts that archive.
+archive_dir() {
+  local hash
+  hash=$(printf '%s\n%s' "${format[$1]}" "${parts[$1]}" | sha256sum)
+  printf '%s/archives/%s-%s' "$data" "$1" "${hash:0:12}"
+}
+
+# Downloads the parts of the given archives in parallel.
+fetch_parts() {
   local id sha url pid count=0 failed=0 pids=()
-  for id in "${archives[@]}"; do
+  for id in "$@"; do
     while read -r sha url; do
       [[ -n $sha ]] || continue
       fetch_part "$sha" "$url" &
@@ -124,59 +132,81 @@ fetch_all() {
   ((failed == 0)) || fail 'Could not download the release. Check the network and restart; verified parts are kept.'
 }
 
-install_archive() {
-  local id=$1 sha url files=() manifest compression=--gzip
+extract_archive() {
+  local id=$1 sha url files=() manifest compression=--gzip out
+  out=$stage/$id
   while read -r sha url; do
     [[ -n $sha ]] && files+=("$data/downloads/$sha")
   done <<<"${parts[$id]:-}"
   ((${#files[@]} > 0)) || fail "Archive $id in $lock has no parts."
   [[ ${format[$id]} == tar.zst ]] && compression=--zstd
   say "Decrypting and extracting $id"
-  mkdir -- "$stage/$id"
+  mkdir -- "$out"
   if ! cat -- "${files[@]}" | age --decrypt --identity "$identity" |
-    tar --extract "$compression" --no-same-owner --no-same-permissions --file - --directory "$stage/$id"; then
+    tar --extract "$compression" --no-same-owner --no-same-permissions --file - --directory "$out"; then
     fail "Could not decrypt archive $id. Check that CATALINA_MODEL_KEY is the identity for release $release."
   fi
   while IFS= read -r -d '' manifest; do
     (cd -- "${manifest%/*}" && sha256sum --quiet --strict --check manifest.sha256) ||
       fail "Archive $id failed its manifest check: ${manifest#"$stage/"}"
-  done < <(find "$stage/$id" -maxdepth 2 -name manifest.sha256 -print0)
+  done < <(find "$out" -maxdepth 2 -name manifest.sha256 -print0)
+  chmod -R a+rX -- "$out"
+  mv -T -- "$out" "$(archive_dir "$id")"
 }
 
 install_release() {
   exec 9>"$data/.lock"
   flock 9
   [[ -d $target ]] && return 0
-  say "Installing release $release into $data. The first start downloads several GiB."
-  load_identity
   # A stopped container can leave a staging directory behind.
   rm -rf -- "$data"/.stage.*
-  mkdir -p -- "$data/downloads" "$data/releases"
+  mkdir -p -- "$data/downloads" "$data/archives" "$data/releases"
   stage=$(mktemp -d "$data/.stage.XXXXXXXX")
-  mkdir -- "$stage/release"
 
-  local id entry src dest
-  fetch_all
+  local id entry src dest missing=() keep=()
   for id in "${archives[@]}"; do
-    install_archive "$id"
+    keep+=("$(archive_dir "$id")")
+    [[ -d ${keep[-1]} ]] || missing+=("$id")
   done
+  if ((${#missing[@]} > 0)); then
+    say "Installing release $release into $data: ${missing[*]}."
+    load_identity
+    fetch_parts "${missing[@]}"
+    for id in "${missing[@]}"; do
+      extract_archive "$id"
+    done
+  else
+    say "Installing release $release from archives already in $data."
+  fi
+
+  # Assemble the release from hard links to the archives.
+  mkdir -- "$stage/release"
   for entry in "${installs[@]}"; do
     read -r src dest <<<"$entry"
-    [[ -e $stage/$src ]] || fail "Install source $src is missing from the extracted archives."
+    id=${src%%/*}
+    src=$(archive_dir "$id")/${src#*/}
+    [[ -e $src ]] || fail "Install source ${entry% *} is missing from archive $id."
     rm -rf -- "${stage:?}/release/$dest"
     mkdir -p -- "$(dirname -- "$stage/release/$dest")"
-    mv -T -- "$stage/$src" "$stage/release/$dest"
+    if ! cp -al -- "$src" "$stage/release/$dest" 2>/dev/null; then
+      # The volume does not support hard links: copy instead.
+      rm -rf -- "${stage:?}/release/$dest"
+      cp -a -- "$src" "$stage/release/$dest"
+    fi
   done
   [[ -d $stage/release/bundle/assets && -f $stage/release/runtime/deploy/entrypoint.sh ]] ||
     fail "Release $release does not provide bundle/assets and runtime/deploy/entrypoint.sh."
   # Each archive was verified above; manifests of replaced trees would no longer match.
   find "$stage/release" -maxdepth 2 -name manifest.sha256 -delete
   cp -- "$lock" "$stage/release/release.lock"
-  chmod -R a+rX -- "$stage/release"
-
   mv -T -- "$stage/release" "$target"
-  # Keep only the installed release.
+
+  # Keep only the installed release and its archives.
   find "$data/releases" -mindepth 1 -maxdepth 1 ! -path "$target" -exec rm -rf -- {} +
+  local dir
+  for dir in "$data"/archives/*; do
+    [[ " ${keep[*]} " == *" $dir "* ]] || rm -rf -- "$dir"
+  done
   rm -rf -- "$data/downloads" "$stage"
   stage=''
   say "Release $release is installed."

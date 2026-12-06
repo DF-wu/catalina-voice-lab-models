@@ -76,7 +76,7 @@ age17a2433u2yl7d5pz34gu42jduasuvc53zk330kvpxpc97auf3npuqryq8u6
      --notes "Encrypted service runtime of private commit $commit."
    ```
 
-2. Run the [release checks](#release-checks), merge, and tag the next patch number, for example `M2.1`. Deployments receive it the next time they redeploy.
+2. Run the [release checks](#release-checks), merge, and tag the next patch number, for example `M2.1`. Deployments receive it the next time they redeploy; a new archive is installed with the key from the stack environment, and the archives already in the volume are reused.
 
 Patches normally come from `master`. To patch an older voice version after `master` has moved on, branch from its last tag, make the change, and tag the branch's commit; the workflow uses the lock named by the tag.
 
@@ -86,7 +86,7 @@ Run these before tagging, with the images built by `docker buildx build -f image
 
 1. CI passes on the pull request.
 2. On each available GPU family (RTX 3080, Tesla P4, RX 570), start from an empty volume with the key. The container becomes healthy, and both voices synthesize Taiwanese Mandarin, English, and Japanese.
-3. Restart without the key: the release is reused, and the container is healthy in under a minute.
+3. Restart without the key: the release is reused, and the container is healthy in under a minute. For a patch, also start it on a volume that has the previous release: only the changed archives are installed.
 4. For a new voice version, the private repository's frozen evaluation also passes on the P4 in FP16.
 
 Record the results in the pull request.
