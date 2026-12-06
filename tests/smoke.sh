@@ -27,7 +27,7 @@ printf '{"gpt_weights": "old.ckpt"}\n' >"$src/base/bundle/assets/kanna/voice.jso
 # A bundle torchaudio that the Pascal image must not import.
 printf 'raise ImportError("the bundle torchaudio shadowed the image build")\n' \
   >"$src/base/bundle/deps/torchaudio/__init__.py"
-(cd "$src/base/bundle" && find . -type f ! -name manifest.sha256 -exec sha256sum {} + >manifest.sha256)
+(cd "$src/base/bundle" && find . -type f -exec sha256sum {} + >../manifest.sha256 && mv ../manifest.sha256 .)
 printf '{"gpt_weights": "voices.ckpt"}\n' >"$src/voices/assets/kanna/voice.json"
 (cd "$src/voices" && sha256sum assets/kanna/voice.json >manifest.sha256)
 cp "$tests/check.py" "$src/runtime/runtime/check.py"

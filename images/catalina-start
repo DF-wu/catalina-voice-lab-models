@@ -106,25 +106,33 @@ fetch_part() {
   mv -f -- "$file.download" "$file"
 }
 
-install_archive() {
-  local id=$1 sha url pid failed=0 files=() pids=() manifest
-  while read -r sha url; do
-    [[ -n $sha ]] || continue
-    files+=("$data/downloads/$sha")
-    fetch_part "$sha" "$url" &
-    pids+=($!)
-  done <<<"${parts[$id]:-}"
-  ((${#files[@]} > 0)) || fail "Archive $id in $lock has no parts."
-  say "Downloading $id: ${#files[@]} part(s)"
+# Downloads the parts of every archive in parallel.
+fetch_all() {
+  local id sha url pid count=0 failed=0 pids=()
+  for id in "${archives[@]}"; do
+    while read -r sha url; do
+      [[ -n $sha ]] || continue
+      fetch_part "$sha" "$url" &
+      pids+=($!)
+      count=$((count + 1))
+    done <<<"${parts[$id]:-}"
+  done
+  say "Downloading $count encrypted part(s)"
   for pid in "${pids[@]}"; do
     wait "$pid" || failed=1
   done
-  ((failed == 0)) || fail "Could not download archive $id. Check the network and retry; verified parts are kept."
+  ((failed == 0)) || fail 'Could not download the release. Check the network and restart; verified parts are kept.'
+}
 
+install_archive() {
+  local id=$1 sha url files=() manifest compression=--gzip
+  while read -r sha url; do
+    [[ -n $sha ]] && files+=("$data/downloads/$sha")
+  done <<<"${parts[$id]:-}"
+  ((${#files[@]} > 0)) || fail "Archive $id in $lock has no parts."
+  [[ ${format[$id]} == tar.zst ]] && compression=--zstd
   say "Decrypting and extracting $id"
   mkdir -- "$stage/$id"
-  local compression=--gzip
-  [[ ${format[$id]} == tar.zst ]] && compression=--zstd
   if ! cat -- "${files[@]}" | age --decrypt --identity "$identity" |
     tar --extract "$compression" --no-same-owner --no-same-permissions --file - --directory "$stage/$id"; then
     fail "Could not decrypt archive $id. Check that CATALINA_MODEL_KEY is the identity for release $release."
@@ -148,6 +156,7 @@ install_release() {
   mkdir -- "$stage/release"
 
   local id entry src dest
+  fetch_all
   for id in "${archives[@]}"; do
     install_archive "$id"
   done
@@ -161,7 +170,7 @@ install_release() {
   [[ -d $stage/release/bundle/assets && -f $stage/release/runtime/deploy/entrypoint.sh ]] ||
     fail "Release $release does not provide bundle/assets and runtime/deploy/entrypoint.sh."
   # Each archive was verified above; manifests of replaced trees would no longer match.
-  find "$stage/release" -name manifest.sha256 -delete
+  find "$stage/release" -maxdepth 2 -name manifest.sha256 -delete
   cp -- "$lock" "$stage/release/release.lock"
   chmod -R a+rX -- "$stage/release"
 
