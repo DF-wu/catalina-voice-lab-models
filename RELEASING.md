@@ -51,5 +51,5 @@ Dockerfiles may pin their base images by digest so that builds are reproducible.
 
 1. The private repository records the decision and the model card.
 2. Upload the age-encrypted weights to `tts-voices-m<n>` with a SHA-256 list.
-3. Create the `M<n>` maintenance branch from `master`, list its images in `releases/M<n>.images`, and publish `M<n>.0`.
+3. Create the `M<n>` maintenance branch from `master`. Copy `.github/workflows/promote-m1.yaml` from the `M1` branch as `promote-m<n>.yaml` and replace `M1` with `M<n>` in it, then list the images in `releases/M<n>.images`. Merging those files publishes `<component>-M<n>`; pushing the `M<n>.0` tag publishes `<component>-M<n>.0`.
 4. Keep `M<n-1>` deployable. Rolling back means deploying the previous `M<n-1>.<p>` release.
