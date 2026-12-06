@@ -1,11 +1,20 @@
-name: Publish the M1 image tag
+name: Publish the M1 image tags
 
+# Deployments pull <component>-M1, which follows the latest M1 patch release.
+# <component>-M1.<p> marks the images of one patch release for rollback.
 on:
   push:
     branches: [M1]
+    tags: ['M1.*']
     paths:
-      - releases/M1.digest
+      - releases/M1.images
       - .github/workflows/promote-m1.yaml
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Also publish <component>-<release>, for example M1.3
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -18,24 +27,55 @@ concurrency:
 jobs:
   promote:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
-      # Read the current pin even when rerunning an older release job.
+      # The release tag or rerun's own image list, used only for <component>-M1.<p>.
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          path: event
+      # The moving tags always follow the current M1 branch, so rerunning an older job
+      # cannot roll them back.
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           ref: refs/heads/M1
           persist-credentials: false
+          path: current
 
-      - name: Copy the pinned manifest and verify the M1 tag
+      - name: Copy the release images to the M1 tags
         env:
           IMAGE: ghcr.io/df-wu/catalina-voice-lab-models
           GHCR_TOKEN: ${{ github.token }}
+          RELEASE: ${{ github.ref_type == 'tag' && github.ref_name || inputs.release }}
         run: |
           set -euo pipefail
-          digest=$(cat releases/M1.digest)
-          [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]]
+          if [[ -n $RELEASE && ! $RELEASE =~ ^M1\.[0-9]+$ ]]; then
+            echo "Release must look like M1.<patch>: $RELEASE" >&2
+            exit 1
+          fi
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          docker buildx imagetools create --prefer-index=false --tag "$IMAGE:M1" "$IMAGE@$digest"
+          # promote IMAGE_LIST SUFFIX: copy each <component>-<commit> to <component>-<SUFFIX>.
+          promote() {
+            local component commit source target expected
+            while read -r component commit; do
+              [[ -z $component || $component == \#* ]] && continue
+              [[ $component =~ ^service-(bundle|cuda|p4|rx570)$ && $commit =~ ^[0-9a-f]{40}$ ]]
+              source="$IMAGE:$component-$commit"
+              target="$IMAGE:$component-$2"
+              docker buildx imagetools create --prefer-index=false --tag "$target" "$source"
+              expected=$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$source")
+              test "$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$target")" = "$expected"
+              echo "$target -> $source"
+              # The initializer was first published as :M1; keep that name working.
+              if [[ $component == service-bundle && $2 == M1 ]]; then
+                docker buildx imagetools create --prefer-index=false --tag "$IMAGE:M1" "$source"
+                test "$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$IMAGE:M1")" = "$expected"
+                echo "$IMAGE:M1 -> $source"
+              fi
+            done < "$1"
+          }
+          promote current/releases/M1.images M1
+          if [[ -n $RELEASE ]]; then
+            promote event/releases/M1.images "$RELEASE"
+          fi
           docker logout ghcr.io
-          actual=$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$IMAGE:M1")
-          test "$actual" = "$digest"

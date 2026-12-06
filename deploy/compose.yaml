@@ -3,6 +3,8 @@ name: catalina-tts-ghcr
 x-runtime-sha: &runtime-sha "${CATALINA_RUNTIME_SHA256:-6903ce04056ba35eaf5eba8fd45861bdc02875f25546288637e7936ab09eb3b5}"
 
 x-tts: &tts
+  # The image tags move with each M1 patch; check for a newer image on every up.
+  pull_policy: always
   platform: linux/amd64
   init: true
   restart: unless-stopped
@@ -52,12 +54,15 @@ x-tts: &tts
     retries: 6
     start_period: 30s
 
+# Images follow the M1 release line: each <component>-M1 tag moves to the latest M1 patch.
+# Use <component>-M1.<p> instead to stay on one patch release.
 services:
   bundle:
     entrypoint: [bash, /bootstrap/seed-runtime.sh]
     profiles: [rtx3080, p4, rx570]
     platform: linux/amd64
-    image: "${CATALINA_BUNDLE_IMAGE:-ghcr.io/df-wu/catalina-voice-lab-models@sha256:6502ec65734c729f0a55f016dc8531561d678168205b2b5c0f3b76a186c85d67}"
+    pull_policy: always
+    image: "${CATALINA_BUNDLE_IMAGE:-ghcr.io/df-wu/catalina-voice-lab-models:service-bundle-M1}"
     init: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
@@ -76,7 +81,7 @@ services:
   rtx3080:
     <<: *tts
     profiles: [rtx3080]
-    image: "${CATALINA_CUDA_IMAGE:-ghcr.io/df-wu/catalina-voice-lab-models@sha256:b8091fc07bf4e0283e25744459036de253eac18137ebd0c2e8bfa5a9f2a6af42}"
+    image: "${CATALINA_CUDA_IMAGE:-ghcr.io/df-wu/catalina-voice-lab-models:service-cuda-M1}"
     deploy:
       resources:
         reservations:
@@ -88,7 +93,7 @@ services:
   p4:
     <<: *tts
     profiles: [p4]
-    image: "${CATALINA_P4_IMAGE:-ghcr.io/df-wu/catalina-voice-lab-models@sha256:eaad07c65bcf9fa3d0319f614299c8a2f35ee0c5f4528c378232b3422c256e72}"
+    image: "${CATALINA_P4_IMAGE:-ghcr.io/df-wu/catalina-voice-lab-models:service-p4-M1}"
     environment:
       <<: *tts-env
       CATALINA_PRECISION: "${CATALINA_PRECISION:-fp16}"
@@ -103,7 +108,7 @@ services:
   rx570:
     <<: *tts
     profiles: [rx570]
-    image: "${CATALINA_RX570_IMAGE:-ghcr.io/df-wu/catalina-voice-lab-models@sha256:7df8eb18c307a8703963f4e1feaa33bdb4e514490f478a15385237a02a1ebccd}"
+    image: "${CATALINA_RX570_IMAGE:-ghcr.io/df-wu/catalina-voice-lab-models:service-rx570-M1}"
     devices:
       - "${CATALINA_RX570_RENDER:-/dev/dri/renderD128}:/dev/dri/renderD128:rw"
     group_add:
