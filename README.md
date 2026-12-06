@@ -1,12 +1,12 @@
 # Catalina Voice Lab Models
 
-M1.1 提供明月與夏目的臺灣華語、英語與日語合成。Docker 映像和加密檔案可匿名下載，部署主機只需一把既有的 age 金鑰。
+M1 提供明月與夏目的臺灣華語、英語與日語合成。Docker 映像和加密檔案可匿名下載，部署主機只需一把既有的 age 金鑰。
 
 [取得部署金鑰（私有）](#取得部署金鑰) · [首次啟動](#首次啟動) · [選擇角色](#選擇角色) · [驗證 API](#驗證-api) · [停止與重啟](#停止與重啟) · [映像與維護](#deployment-images)
 
 ## Milestone One (M1)
 
-目前部署版本為 **M1.1**。它使用同一把金鑰解密執行程式和八個模型分件。 [M1.1 Release](https://github.com/DF-wu/catalina-voice-lab-models/releases/tag/M1.1) · [模型加密分件](https://github.com/DF-wu/catalina-voice-lab-models/releases/tag/tts-v1.1)
+目前部署版本為 **M1.2**。它使用同一把金鑰解密執行程式和八個模型分件，支援 RTX 3080、Tesla P4 與 RX 570。M1.2 只更新部署與執行程式，角色權重和 M1.1 相同。 [M1.2 Release](https://github.com/DF-wu/catalina-voice-lab-models/releases/tag/M1.2) · [模型加密分件](https://github.com/DF-wu/catalina-voice-lab-models/releases/tag/tts-v1.1)
 
 ### 取得部署金鑰
 
@@ -16,10 +16,10 @@ M1.1 提供明月與夏目的臺灣華語、英語與日語合成。Docker 映�
 
 使用 Linux amd64、Docker Engine 26.0 或更新版本，以及 Docker Compose 2.26 或更新版本。模型下載與解包約需 9 GiB 的 Docker 儲存空間，映像另計。 [Docker Engine 26.0](https://docs.docker.com/engine/release-notes/26.0/) · [Compose 2.26 磁碟區支援](https://github.com/docker/compose/blob/v2.26.0/pkg/compose/create.go#L1134)
 
-在 Bash 下載 M1.1 部署檔，並在提示時貼上金鑰。Compose 只把金鑰交給一次性初始化容器。 [Compose 設定](deploy/compose.yaml)
+在 Bash 下載 M1.2 部署檔，並在提示時貼上金鑰。Compose 只把金鑰交給一次性初始化容器。 [Compose 設定](deploy/compose.yaml)
 
 ```bash
-git clone --branch M1.1 --depth 1 https://github.com/DF-wu/catalina-voice-lab-models.git
+git clone --branch M1.2 --depth 1 https://github.com/DF-wu/catalina-voice-lab-models.git
 cd catalina-voice-lab-models/deploy
 read -rsp 'M1 age identity: ' CATALINA_MODEL_KEY
 printf '\n'
@@ -42,6 +42,14 @@ Evergarden 直接掛載 GPU 裝置與 NVIDIA 驅動程式庫。後續的 `up`、
 
 ```bash
 docker compose -f compose.yaml -f evergarden.override.yaml up --wait rtx3080
+```
+
+#### Tesla P4 · NVIDIA Container Toolkit
+
+Tesla P4 等 Pascal 卡（compute capability 6.x）使用 `service-p4`：PyTorch 的 CUDA 12.6 版，預設 FP16，顯存峰值約 2.3–2.5 GiB，可和其他 GPU 服務共用一張 8 GB 的卡。卡上沒有其他工作時，可在指令前加 `CATALINA_PRECISION=fp32`，速度約快一成，顯存需 4.3–4.7 GiB。沒有 NVIDIA Container Toolkit 的主機改加 `-f evergarden.override.yaml`。
+
+```bash
+docker compose up --wait p4
 ```
 
 #### RX 570 · Vulkan
@@ -77,7 +85,7 @@ curl --fail --show-error http://127.0.0.1:8000/v1/audio/speech \
 
 ### 停止與重啟
 
-以下用 RTX 3080 示範。若使用 RX 570，將兩處 `rtx3080` 改成 `rx570`。重啟時請沿用原本的專案名、覆寫檔、角色、主機埠和 GPU 設定。
+以下用 RTX 3080 示範。若使用 Tesla P4 或 RX 570，將兩處 `rtx3080` 改成 `p4` 或 `rx570`。重啟時請沿用原本的專案名、覆寫檔、角色、主機埠和 GPU 設定。
 
 ```bash
 docker compose --profile rtx3080 down
@@ -95,7 +103,8 @@ Compose 使用 digest 釘選的 Linux amd64 公開映像。
 | Tag | 用途 |
 | --- | --- |
 | `service-bundle` | 初始化執行程式與模型磁碟區 |
-| `service-cuda` | NVIDIA CUDA TTS |
+| `service-cuda` | NVIDIA CUDA TTS（RTX 20 系列以後） |
+| `service-p4` | NVIDIA CUDA TTS（Tesla P4 等 Pascal 卡，預設 FP16） |
 | `service-rx570` | AMD RX 570 Vulkan TTS |
 | `bundle` | 下載及解密工具 |
 | `rx570` | RX 570 執行依賴 |
