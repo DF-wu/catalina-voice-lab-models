@@ -1,6 +1,6 @@
 name: catalina-tts-ghcr
 
-x-runtime-sha: &runtime-sha "${CATALINA_RUNTIME_SHA256:-a4288308a940698f1c3fc495909c9ff6739ae713de17efb7645b016b00ff778c}"
+x-runtime-sha: &runtime-sha "${CATALINA_RUNTIME_SHA256:-6903ce04056ba35eaf5eba8fd45861bdc02875f25546288637e7936ab09eb3b5}"
 
 x-tts: &tts
   platform: linux/amd64
@@ -18,7 +18,7 @@ x-tts: &tts
   tmpfs:
     - /tmp:size=2g,mode=1777
     - /work:size=512m,mode=1777
-  environment:
+  environment: &tts-env
     CATALINA_MODEL: "${CATALINA_MODEL:-kanna}"
     CATALINA_VOICE_CONFIG: "${CATALINA_VOICE_CONFIG:-voice.json}"
     CATALINA_API_VOICE: "${CATALINA_API_VOICE:-alloy}"
@@ -55,7 +55,7 @@ x-tts: &tts
 services:
   bundle:
     entrypoint: [bash, /bootstrap/seed-runtime.sh]
-    profiles: [rtx3080, rx570]
+    profiles: [rtx3080, p4, rx570]
     platform: linux/amd64
     image: "${CATALINA_BUNDLE_IMAGE:-ghcr.io/df-wu/catalina-voice-lab-models@sha256:6502ec65734c729f0a55f016dc8531561d678168205b2b5c0f3b76a186c85d67}"
     init: true
@@ -64,7 +64,7 @@ services:
     tmpfs:
       - /tmp:size=32m,mode=1777
     environment:
-      CATALINA_RUNTIME_URL: "${CATALINA_RUNTIME_URL:-https://github.com/DF-wu/catalina-voice-lab-models/releases/download/M1.1/catalina-runtime.tar.gz.age}"
+      CATALINA_RUNTIME_URL: "${CATALINA_RUNTIME_URL:-https://github.com/DF-wu/catalina-voice-lab-models/releases/download/M1.2/catalina-runtime.tar.gz.age}"
       CATALINA_RUNTIME_SHA256: *runtime-sha
     secrets:
       - source: model_key
@@ -77,6 +77,22 @@ services:
     <<: *tts
     profiles: [rtx3080]
     image: "${CATALINA_CUDA_IMAGE:-ghcr.io/df-wu/catalina-voice-lab-models@sha256:b8091fc07bf4e0283e25744459036de253eac18137ebd0c2e8bfa5a9f2a6af42}"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ["${CATALINA_NVIDIA_DEVICE:-0}"]
+              capabilities: [gpu]
+  # Tesla P4 and other Pascal GPUs: PyTorch for CUDA 12.6 with FP16, so the service fits beside other GPU work.
+  p4:
+    <<: *tts
+    profiles: [p4]
+    image: "${CATALINA_P4_IMAGE:-ghcr.io/df-wu/catalina-voice-lab-models@sha256:eaad07c65bcf9fa3d0319f614299c8a2f35ee0c5f4528c378232b3422c256e72}"
+    environment:
+      <<: *tts-env
+      CATALINA_PRECISION: "${CATALINA_PRECISION:-fp16}"
+      CATALINA_CUDA_GRAPH: "${CATALINA_CUDA_GRAPH:-0}"
     deploy:
       resources:
         reservations:
