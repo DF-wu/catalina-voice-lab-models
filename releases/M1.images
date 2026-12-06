@@ -1,0 +1,7 @@
+# Images of the M1 release line. Each line names a component and the master commit whose
+# published image (<component>-<commit>) it uses. Merging a change here moves the
+# <component>-M1 tags; pushing an M1.<p> tag also publishes <component>-M1.<p>.
+service-bundle 66c7a843052a33292f2208cd1d7bd644189887e6
+service-cuda 269b183095117c8ad1bff68e41912949caea96a4
+service-p4 fab2e782249157f004bc459a1440332cf4e7a377
+service-rx570 269b183095117c8ad1bff68e41912949caea96a4

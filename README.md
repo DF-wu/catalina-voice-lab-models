@@ -6,7 +6,7 @@ M1 提供明月與夏目的臺灣華語、英語與日語合成。Docker 映像�
 
 ## Milestone One (M1)
 
-目前部署版本為 **M1.2**。它使用同一把金鑰解密執行程式和八個模型分件，支援 RTX 3080、Tesla P4 與 RX 570。M1.2 只更新部署與執行程式，角色權重和 M1.1 相同。 [M1.2 Release](https://github.com/DF-wu/catalina-voice-lab-models/releases/tag/M1.2) · [模型加密分件](https://github.com/DF-wu/catalina-voice-lab-models/releases/tag/tts-v1.1)
+目前部署版本為 **M1.3**。它使用同一把金鑰解密執行程式和八個模型分件，支援 RTX 3080、Tesla P4 與 RX 570。M1.3 讓部署檔改用發布線 tag，之後只換映像的修補不必再改部署檔；執行程式與 M1.2 相同，角色權重和 M1.1 相同。 [M1.3 Release](https://github.com/DF-wu/catalina-voice-lab-models/releases/tag/M1.3) · [模型加密分件](https://github.com/DF-wu/catalina-voice-lab-models/releases/tag/tts-v1.1)
 
 ### 取得部署金鑰
 
@@ -16,10 +16,10 @@ M1 提供明月與夏目的臺灣華語、英語與日語合成。Docker 映像�
 
 使用 Linux amd64、Docker Engine 26.0 或更新版本，以及 Docker Compose 2.26 或更新版本。模型下載與解包約需 9 GiB 的 Docker 儲存空間，映像另計。 [Docker Engine 26.0](https://docs.docker.com/engine/release-notes/26.0/) · [Compose 2.26 磁碟區支援](https://github.com/docker/compose/blob/v2.26.0/pkg/compose/create.go#L1134)
 
-在 Bash 下載 M1.2 部署檔，並在提示時貼上金鑰。Compose 只把金鑰交給一次性初始化容器。 [Compose 設定](deploy/compose.yaml)
+在 Bash 下載 M1.3 部署檔，並在提示時貼上金鑰。Compose 只把金鑰交給一次性初始化容器。 [Compose 設定](deploy/compose.yaml)
 
 ```bash
-git clone --branch M1.2 --depth 1 https://github.com/DF-wu/catalina-voice-lab-models.git
+git clone --branch M1.3 --depth 1 https://github.com/DF-wu/catalina-voice-lab-models.git
 cd catalina-voice-lab-models/deploy
 read -rsp 'M1 age identity: ' CATALINA_MODEL_KEY
 printf '\n'
@@ -98,7 +98,15 @@ CATALINA_MODEL_KEY= docker compose up --wait rtx3080
 
 ## Deployment images
 
-Compose 使用 digest 釘選的 Linux amd64 公開映像。
+映像都是 Linux amd64，可匿名下載。每個元件有三種 tag，部署檔使用發布線 tag：
+
+| Tag 形式 | 例子 | 會不會變 |
+| --- | --- | --- |
+| `<元件>-M1` | `service-p4-M1` | 跟著 M1 的最新修補版前進。部署請用這個。 |
+| `<元件>-M1.<p>` | `service-p4-M1.3` | 固定為某個修補版，用於回滾。 |
+| `<元件>` | `service-p4` | master 最新建置，給開發測試用。 |
+
+`<元件>-<commit>` 是 CI 建置時留下的紀錄。
 
 | Tag | 用途 |
 | --- | --- |
@@ -109,7 +117,7 @@ Compose 使用 digest 釘選的 Linux amd64 公開映像。
 | `bundle` | 下載及解密工具 |
 | `rx570` | RX 570 執行依賴 |
 
-可直接查看各映像的 tags 和 digests。 [GHCR 套件](https://github.com/users/DF-wu/packages/container/package/catalina-voice-lab-models)
+可直接查看各映像的 tags。 [GHCR 套件](https://github.com/users/DF-wu/packages/container/package/catalina-voice-lab-models)
 
 ## Build and verify
 
@@ -141,6 +149,6 @@ bash tests/smoke-deployment.sh catalina-ci:bundle catalina-ci:cuda
 
 ## 版本維護與回滾
 
-M1 的修正 PR 送到 `M1` 分支。若更新初始化映像，將驗證過的 digest 寫入 `releases/M1.digest`。合併後 GitHub Actions 會更新並驗證 GHCR 的 `:M1` tag。每個修補版從合併後的提交發布，並在 Release 記錄映像、模型及執行程式版本。 [M1 維護分支](https://github.com/DF-wu/catalina-voice-lab-models/tree/M1) · [M1 映像 tag 工作流程](.github/workflows/promote-m1.yaml)
+M1 的修正 PR 送到 `M1` 分支。要換映像時，在 `releases/M1.images` 把該元件改指到已在 master 發布的 commit。合併後 GitHub Actions 會把 `<元件>-M1` 移到新映像並核對結果；推送 `M1.<p>` tag 時另外發布 `<元件>-M1.<p>`。舊的 `:M1` 與 `service-bundle-M1` 指向同一個初始化映像。每個修補版從合併後的提交發布，並在 Release 記錄映像、模型及執行程式版本。 [M1 維護分支](https://github.com/DF-wu/catalina-voice-lab-models/tree/M1) · [M1 映像 tag 工作流程](.github/workflows/promote-m1.yaml)
 
-若需回到 M1.0 的舊部署，使用該版 Release 記載的私有 Compose 與 digest。 [M1.0 Release](https://github.com/DF-wu/catalina-voice-lab-models/releases/tag/M1.0)
+要回到某個修補版，用該版的 checkout（`git clone --branch M1.<p>`），並把映像改成 `<元件>-M1.<p>`。M1.0 至 M1.2 的部署檔以 digest 釘選映像，照舊可用。 [M1.0 Release](https://github.com/DF-wu/catalina-voice-lab-models/releases/tag/M1.0)
