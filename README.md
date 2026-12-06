@@ -28,7 +28,7 @@ docker pull ghcr.io/df-wu/catalina-voice-lab-models:service-p4
 docker pull ghcr.io/df-wu/catalina-voice-lab-models:service-rx570
 ```
 
-M1 deployments use digest-pinned images configured by Compose. [M1 deployment](#m1-deployment)
+M1 deployments pull the release-line tags `service-bundle-M1`, `service-cuda-M1`, `service-p4-M1`, and `service-rx570-M1`, which follow the latest M1 patch. The tags above follow `master`. [Image tags](RELEASING.md#image-tags) · [M1 deployment](#m1-deployment)
 
 ## Build and verify
 
