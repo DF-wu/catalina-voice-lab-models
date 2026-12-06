@@ -1,0 +1,126 @@
+name: Release
+
+# Pushing a tag M<n>.<p> publishes the images M<n>.<p>-<gpu> built with releases/M<n>.lock,
+# moves M<n>-<gpu> when the tag is the newest patch of M<n>, and creates the GitHub release.
+on:
+  push:
+    tags: ['M[0-9]*.[0-9]*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      release: ${{ steps.plan.outputs.release }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check the tag and its lock
+        id: plan
+        env:
+          TAG: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ $TAG =~ ^(M[0-9]+)\.[0-9]+$ ]] || { echo "Tags look like M2.0, not $TAG" >&2; exit 1; }
+          release=${BASH_REMATCH[1]}
+          [[ -f releases/$release.lock ]] || { echo "releases/$release.lock does not exist at $TAG" >&2; exit 1; }
+          bash tests/check-release.sh
+          echo "release=$release" >>"$GITHUB_OUTPUT"
+
+  images:
+    needs: plan
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        target: [cuda, p4, rx570]
+    uses: ./.github/workflows/build.yaml
+    with:
+      target: ${{ matrix.target }}
+      release: ${{ needs.plan.outputs.release }}
+      version: ${{ github.ref_name }}
+      push-tag: ${{ github.ref_name }}-${{ matrix.target }}
+
+  publish:
+    needs: [plan, images]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # One promotion per release line at a time, so an older patch cannot move the tags back.
+    concurrency:
+      group: promote-${{ needs.plan.outputs.release }}
+      cancel-in-progress: false
+      # Keep every waiting publication; by default a newer one would cancel a pending one.
+      queue: max
+    permissions:
+      contents: write
+      packages: write
+    env:
+      IMAGE: ghcr.io/df-wu/catalina-voice-lab-models
+      TAG: ${{ github.ref_name }}
+      RELEASE: ${{ needs.plan.outputs.release }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      # Checked now rather than when the build started, because a newer patch may have been tagged.
+      - name: Check that this is the newest patch
+        id: newest
+        run: |
+          newest=$(git ls-remote --tags --refs origin "refs/tags/$RELEASE.*" | sed 's|.*refs/tags/||' |
+            grep -E "^$RELEASE\.[0-9]+$" | sort -V | tail -n 1)
+          echo "Newest $RELEASE patch: $newest"
+          echo "newest=$([[ $newest == "$TAG" ]] && echo true || echo false)" >>"$GITHUB_OUTPUT"
+          # Only the newest release of the newest voice version is marked Latest.
+          latest=$(git ls-remote --tags --refs origin 'refs/tags/M*' | sed 's|.*refs/tags/||' |
+            grep -E '^M[0-9]+\.[0-9]+$' | sort -V | tail -n 1)
+          echo "latest=$([[ $latest == "$TAG" ]] && echo true || echo false)" >>"$GITHUB_OUTPUT"
+      - name: Move the release-line tags
+        if: steps.newest.outputs.newest == 'true'
+        run: |
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          for target in cuda p4 rx570; do
+            docker buildx imagetools create --prefer-index=false \
+              --tag "$IMAGE:$RELEASE-$target" "$IMAGE:$TAG-$target"
+            echo "$IMAGE:$RELEASE-$target -> $TAG-$target"
+          done
+          docker logout ghcr.io
+      - name: Create the GitHub release
+        env:
+          NEWEST: ${{ steps.newest.outputs.newest }}
+          LATEST: ${{ steps.newest.outputs.latest }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists."
+            exit 0
+          fi
+          {
+            echo "Images built from \`releases/$RELEASE.lock\` at this tag:"
+            echo
+            for target in cuda p4 rx570; do
+              echo "- \`$IMAGE:$TAG-$target\`"
+            done
+            echo
+            if [[ $NEWEST == true ]]; then
+              echo "\`$RELEASE-cuda\`, \`$RELEASE-p4\`, and \`$RELEASE-rx570\` now point to these images."
+            else
+              echo "A newer $RELEASE patch exists, so the \`$RELEASE-<gpu>\` tags were not moved."
+            fi
+            echo
+            echo "Deploy with the recipes in [\`deploy/\`](https://github.com/$GITHUB_REPOSITORY/tree/$TAG/deploy). [Guide](https://github.com/$GITHUB_REPOSITORY#deploy)"
+            echo
+            echo '```text'
+            cat "releases/$RELEASE.lock"
+            echo '```'
+          } >notes.md
+          gh release create "$TAG" --verify-tag --title "$TAG" --notes-file notes.md --latest="$LATEST"

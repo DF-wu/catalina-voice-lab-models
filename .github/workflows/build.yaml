@@ -1,0 +1,65 @@
+name: Build image
+
+# Builds one image target with one release lock, runs the smoke test, and optionally pushes it.
+on:
+  workflow_call:
+    inputs:
+      target:
+        description: cuda, p4, or rx570
+        required: true
+        type: string
+      release:
+        description: Release lock to build in, such as M2
+        required: true
+        type: string
+      version:
+        description: Image version label, such as M2.0 or edge
+        required: true
+        type: string
+      push-tag:
+        description: Tag to publish, such as M2.0-cuda; empty to only test
+        required: false
+        type: string
+        default: ''
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      IMAGE: ghcr.io/df-wu/catalina-voice-lab-models
+      TARGET: ${{ inputs.target }}
+      RELEASE: ${{ inputs.release }}
+      VERSION: ${{ inputs.version }}
+      PUSH_TAG: ${{ inputs.push-tag }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Build
+        run: |
+          docker buildx build --builder default --load --platform linux/amd64 \
+            --file images/Dockerfile --target "$TARGET" --build-arg "RELEASE=$RELEASE" \
+            --label "org.opencontainers.image.version=$VERSION" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --tag "catalina-ci:$TARGET" .
+
+      - name: Smoke test
+        run: bash tests/smoke.sh "catalina-ci:$TARGET"
+
+      - name: Publish
+        if: inputs.push-tag != ''
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          # Release tags such as M2.0-cuda never move: a rerun must not replace a published image.
+          if [[ $PUSH_TAG =~ ^M[0-9]+\.[0-9]+- ]] &&
+            docker buildx imagetools inspect "$IMAGE:$PUSH_TAG" >/dev/null 2>&1; then
+            echo "$IMAGE:$PUSH_TAG is already published. Tag a new patch release instead." >&2
+            exit 1
+          fi
+          docker tag "catalina-ci:$TARGET" "$IMAGE:$PUSH_TAG"
+          docker push "$IMAGE:$PUSH_TAG"
+          docker logout ghcr.io

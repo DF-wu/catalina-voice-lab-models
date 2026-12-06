@@ -1,0 +1,69 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      release: ${{ steps.lock.outputs.release }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Release locks and Compose recipes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash tests/check-release.sh
+      - name: Shell scripts
+        run: shellcheck images/catalina-start images/setup.sh tests/*.sh
+      - name: Newest release lock
+        id: lock
+        run: |
+          lock=$(printf '%s\n' releases/M*.lock | sort -V | tail -n 1)
+          lock=${lock#releases/}
+          echo "release=${lock%.lock}" >>"$GITHUB_OUTPUT"
+
+  # Pull requests and other branches build and test with read-only access.
+  test:
+    needs: check
+    if: github.ref != 'refs/heads/master'
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [cuda, p4, rx570]
+    uses: ./.github/workflows/build.yaml
+    with:
+      target: ${{ matrix.target }}
+      release: ${{ needs.check.outputs.release }}
+      version: test
+
+  # master publishes edge-<gpu> for development.
+  edge:
+    needs: check
+    if: github.ref == 'refs/heads/master'
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [cuda, p4, rx570]
+    uses: ./.github/workflows/build.yaml
+    with:
+      target: ${{ matrix.target }}
+      release: ${{ needs.check.outputs.release }}
+      version: edge
+      push-tag: edge-${{ matrix.target }}

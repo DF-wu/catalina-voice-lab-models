@@ -1,0 +1,31 @@
+# Catalina TTS release M2: the M2 voices with the M1 base bundle and the M1.2 service runtime.
+#
+# Images built for M2 contain this file. On first start, catalina-start downloads the parts of
+# each archive, checks their SHA-256, concatenates them in order, decrypts them with the
+# deployer's age identity, extracts them, and checks any manifest.sha256 inside. The install
+# lines then move extracted paths into the release, in order. Format: images/catalina-start.
+release M2
+
+# Shared inference dependencies, upstream GPT-SoVITS, RX 570 graphs, and the M1 voices.
+archive base tar.zst
+part b99b61cdf138b88bd5bb28435b1baeb5e40769a63f8683672e3e33617b1ec097 https://github.com/DF-wu/catalina-voice-lab-models/releases/download/tts-v1.1/catalina-bundle.age.part-00
+part f66da4233efea4594dc4c94010a67a7593acbc26c00572e74a449295ef8a44fb https://github.com/DF-wu/catalina-voice-lab-models/releases/download/tts-v1.1/catalina-bundle.age.part-01
+part 360b4d951f1dfcc91b3c81386f8e7dbf52e16b3be99329af53ad5aeaf2fa9c8e https://github.com/DF-wu/catalina-voice-lab-models/releases/download/tts-v1.1/catalina-bundle.age.part-02
+part 29dd01726ea6ef69ba18365add2349ad5d8fd6066bde5c9a898e085e9eadeeea https://github.com/DF-wu/catalina-voice-lab-models/releases/download/tts-v1.1/catalina-bundle.age.part-03
+part 81b9971c927dcb9abb92929f890b966ae6c5c7dbcaba2d5695a4576c793f2d06 https://github.com/DF-wu/catalina-voice-lab-models/releases/download/tts-v1.1/catalina-bundle.age.part-04
+part 40654c6b4e2bc05d5f55fdcacdb61fdd7d6a374147ef74593acee22b96e0c86b https://github.com/DF-wu/catalina-voice-lab-models/releases/download/tts-v1.1/catalina-bundle.age.part-05
+part 12dc8f7e2b2af6da79717b2deb834215da80718b3b1e6656d7bcddacfa466b26 https://github.com/DF-wu/catalina-voice-lab-models/releases/download/tts-v1.1/catalina-bundle.age.part-06
+part 7e07e249e76c30171282d120ff8d3aa55b327b5fa73b16632d54276ec760186a https://github.com/DF-wu/catalina-voice-lab-models/releases/download/tts-v1.1/catalina-bundle.age.part-07
+
+# Service runtime (Python service and its entrypoint) from the private repository.
+archive runtime tar.gz
+part 6903ce04056ba35eaf5eba8fd45861bdc02875f25546288637e7936ab09eb3b5 https://github.com/DF-wu/catalina-voice-lab-models/releases/download/M1.2/catalina-runtime.tar.gz.age
+
+# M2 voices of both roles: GPT and SoVITS weights, references, and presets.
+archive voices tar.gz
+part 2a64f8b4f90c065011619c6ec172a1a09f9cc4a6291e3120fad9b9a0a3cb85a9 https://github.com/DF-wu/catalina-voice-lab-models/releases/download/tts-voices-m2/catalina-voices-m2.tar.gz.age.part-00
+part 44bafada12950ae4d910fdb086e8c6679232718916a3a7fe6d6149c58304f4da https://github.com/DF-wu/catalina-voice-lab-models/releases/download/tts-voices-m2/catalina-voices-m2.tar.gz.age.part-01
+
+install base/bundle bundle
+install voices/assets bundle/assets
+install runtime/runtime runtime

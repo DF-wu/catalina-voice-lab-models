@@ -1,74 +1,140 @@
-# Catalina Voice Lab Models
+# Catalina TTS
 
-Public Docker images and CI for Catalina Voice Lab deployments. Application source and the current model decryption key are distributed through private GitHub Releases.
+Catalina TTS serves the Catalina (`kanna`) and Claudia (`natsume`) voices in Taiwanese Mandarin, English, and Japanese through an OpenAI-compatible speech API. This public repository publishes everything a host needs to run it: one Docker image per GPU family, the Compose recipes, and the age-encrypted voices. The source code and training work stay in the private Catalina Voice Lab repository.
 
-## M1 deployment
+The current release is **M2**. [Releases](https://github.com/DF-wu/catalina-voice-lab-models/releases) · [How releases are made](RELEASING.md)
 
-Start with the M1.1 deployment guide. It covers obtaining the private key, starting the service, choosing a voice model, and making a test speech request. The Linux host pulls the images and encrypted files anonymously and uses one `CATALINA_MODEL_KEY`. [Deployment guide](https://github.com/DF-wu/catalina-voice-lab-models/tree/M1#milestone-one-m1) · [M1 releases](https://github.com/DF-wu/catalina-voice-lab-models/releases) · [Private key document](https://github.com/DF-wu/catalina-voice-lab/releases/download/tts-v1-keys/M1-DEPLOYMENT-KEY.md)
+## Deploy
 
-The rest of this page covers container images, GitHub Actions, and manual model restoration.
+You need a Linux x86-64 host with Docker Engine 28 or later and the Compose plugin, about 15 GiB of free disk space, and the age identity: the line that starts with `AGE-SECRET-KEY-` in the private key document. [Private key document](https://github.com/DF-wu/catalina-voice-lab/releases/download/tts-v1-keys/M1-DEPLOYMENT-KEY.md)
 
-Version names, branches, and release steps are described in [RELEASING.md](RELEASING.md).
+1. Pick the recipe for your GPU.
 
-## Deployment images
+   | GPU | Recipe | Image |
+   | --- | --- | --- |
+   | NVIDIA RTX 20 series and newer | [`deploy/compose.yaml`](deploy/compose.yaml) | `M2-cuda` |
+   | NVIDIA Tesla P4 and other Pascal cards | [`deploy/compose.p4.yaml`](deploy/compose.p4.yaml) | `M2-p4` |
+   | AMD RX 570 | [`deploy/compose.rx570.yaml`](deploy/compose.rx570.yaml) | `M2-rx570` |
 
-The deployment images target `linux/amd64` and support anonymous pulls from GHCR.
+   NVIDIA recipes need the NVIDIA Container Toolkit. [Install the toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html)
 
-| Tag | Role |
+2. Set `CATALINA_MODEL_KEY` to the age identity, and `CATALINA_MODEL` to `kanna` (the default) or `natsume`. In Portainer, Arcane, or a similar manager, add them to the stack's environment. On the command line, copy [`deploy/.env.example`](deploy/.env.example) to `.env` next to the recipe and fill it in.
+
+3. Start the stack.
+
+   ```bash
+   docker compose -f compose.yaml up -d
+   ```
+
+On the first start the container downloads the encrypted release (about 4.6 GiB), checks it, decrypts it with the key, and installs it in the `data` volume. This takes two to five minutes; the container becomes healthy when the voice is loaded. Later starts reuse the volume and take about 20 seconds. Keep `CATALINA_MODEL_KEY` in the stack environment: a patch release that brings a new encrypted archive, such as a runtime fix, needs it to install that archive. Without the key, an installed release keeps starting, but a deployment that pulls such a patch fails until the key is supplied.
+
+## Use the API
+
+The OpenAI Base URL is `http://127.0.0.1:8000/v1` on the host, or `http://catalina-tts:8000/v1` from a container in the same Compose project. Any API key value works. The recipes publish the port on loopback only, because the API has no authentication. Docker Engine releases before 28.0 let hosts on the same network segment reach loopback-published ports, and hosts that run firewalld need 28.3.3 or later. [Docker 28.0 release notes](https://docs.docker.com/engine/release-notes/28/#2800)
+
+```bash
+curl --fail http://127.0.0.1:8000/health
+curl --fail http://127.0.0.1:8000/v1/audio/speech \
+  -H 'Content-Type: application/json' \
+  --data '{"model":"tts-1","input":"你到捷運站了喔？我在窗邊等你。","locale":"zh-TW","response_format":"wav"}' \
+  --output speech.wav
+```
+
+| Field | Values |
 | --- | --- |
-| `service-bundle` | One-shot initialization of the runtime and model volumes |
-| `service-cuda` | NVIDIA CUDA TTS service for Turing and newer GPUs (RTX 20 series and later) |
-| `service-p4` | NVIDIA CUDA TTS service for Pascal GPUs such as the Tesla P4, running FP16 by default |
-| `service-rx570` | AMD RX 570 Vulkan TTS service |
+| `model` | `tts-1`, `tts-1-hd`, or `catalina-tts`; all use the deployed voice |
+| `voice` | Omit it, or send `alloy` (see `CATALINA_API_VOICE`) |
+| `locale` | `zh-TW`, `en`, or `ja`. Detected from the text if omitted; set `ja` for Japanese written only in kanji |
+| `response_format` | `wav` (32 kHz mono, the default) or `mp3` |
+| `speed` | 0.25–4.0, default 1.0, applied on top of the voice's own tempo |
 
-```sh
-docker pull ghcr.io/df-wu/catalina-voice-lab-models:service-bundle
-docker pull ghcr.io/df-wu/catalina-voice-lab-models:service-cuda
-docker pull ghcr.io/df-wu/catalina-voice-lab-models:service-p4
-docker pull ghcr.io/df-wu/catalina-voice-lab-models:service-rx570
+The service synthesizes one request at a time and answers HTTP 503 while busy; retry after a moment.
+
+## Settings
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `CATALINA_MODEL_KEY` | empty | The age identity. Used only while installing an archive that is not in the volume yet |
+| `CATALINA_MODEL` | `kanna` | `kanna` for Catalina, `natsume` for Claudia. The voice stays loaded until the container stops |
+| `CATALINA_TTS_PORT` | `8000` | Host port |
+| `CATALINA_NVIDIA_DEVICE` | `0` | NVIDIA GPU index or UUID from `nvidia-smi -L` |
+| `CATALINA_PRECISION` | `fp16` (P4) | P4 recipe only. `fp16` needs 2.3–2.5 GiB of GPU memory; on an otherwise idle card, `fp32` is about 10% faster and needs 4.3–4.7 GiB |
+| `CATALINA_RX570_RENDER` | `/dev/dri/renderD128` | RX 570 render node; find it under `/dev/dri/by-path` |
+| `CATALINA_RX570_GID` | required | RX 570 recipe only: the node's group ID from `stat -Lc %g /dev/dri/renderD128` |
+
+Two more variables can be added to the recipe's `environment` when needed: `CATALINA_VOICE_CONFIG` selects a speed preset (`voice.json` by default, `relaxed.json` at 0.96×, or `brisk.json` at 1.10×), and `CATALINA_API_VOICE` renames the accepted `voice` value from `alloy` to match an existing client.
+
+To serve both voices, deploy two stacks with different names and ports. Each stack has its own volume.
+
+The Tesla P4 is passively cooled and slows down above about 88 °C, so keep the chassis fans responsive to its temperature.
+
+## Upgrade and roll back
+
+`M2-<gpu>` follows the latest patch of M2, and the recipes pull on every deployment, so patch releases arrive when you redeploy. A patch never changes the voices. Archives already in the volume are reused, so a patch only downloads and decrypts what it changes, usually the small runtime archive, with the key from the stack environment.
+
+A new voice version changes the tag, for example from `M2-cuda` to `M3-cuda`. The container installs the new release and then deletes the old release and the archives it no longer needs from the volume.
+
+To stay on one patch or roll back to it, use its fixed tag, such as `M2.0-cuda`. Rolling back to an earlier voice version downloads its archives again.
+
+## How it works
+
+```mermaid
+flowchart LR
+  R[GitHub Releases<br>age-encrypted archives] -->|first start: download,<br>check SHA-256, decrypt| V[(data volume<br>/data/archives, /data/releases)]
+  I[Image M2-gpu<br>runtime environment<br>+ releases/M2.lock] --> C[catalina-start]
+  K[CATALINA_MODEL_KEY] --> C
+  C --> V
+  V --> S[TTS service :8000]
 ```
 
-M1 deployments pull the release-line tags `service-bundle-M1`, `service-cuda-M1`, `service-p4-M1`, and `service-rx570-M1`, which follow the latest M1 patch. The tags above follow `master`. [Image tags](RELEASING.md#image-tags) · [M1 deployment](#m1-deployment)
+Each image contains a GPU runtime environment and the release lock, [`releases/M2.lock`](releases/M2.lock), which lists the encrypted archives with their SHA-256. On start, [`catalina-start`](images/catalina-start) installs the release if the volume does not have it yet: it decrypts each archive that is missing into `/data/archives/`, assembles the release from hard links to them, removes the key from the environment, and starts the service with the installed runtime and voices.
 
-## Build and verify
+The key never reaches the service process, but it is visible in the container configuration to anyone with access to Docker. Anyone with access to Docker or to the volume can read the decrypted voices, so give API consumers network access only.
 
-GitHub Actions builds all six Linux amd64 images when a pull request changes `images/`, `tests/`, or `.github/workflows/`. Pull requests and manual runs on other branches have read-only repository access. A qualifying push to `master` or a manual run on `master` gives the publishing job `packages: write`. Each job publishes its locally built image as `<tag>-<commit>` and then advances `<tag>`. [Workflow](.github/workflows/images.yaml) · [GHCR package](https://github.com/users/DF-wu/packages/container/package/catalina-voice-lab-models)
+## Troubleshooting
 
-| Image | CI verification |
+Read the container log first: `docker compose logs catalina-tts`. Messages from the installer start with `catalina-start:`.
+
+| Message or symptom | Fix |
 | --- | --- |
-| `service-bundle` | Rejects an incorrect runtime checksum, installs a synthetic runtime and model fixture, then reuses the prepared volumes without a token. |
-| `service-cuda` | Starts the normal entrypoint with initialized volumes mounted read-only, loads CUDA-enabled PyTorch and cuDNN, and runs a CPU tensor operation. |
-| `service-p4` | Runs the same check, confirms the PyTorch build includes Pascal (`sm_60`) kernels, and confirms that its CUDA 12.6 torchaudio takes precedence over the bundled CUDA 12.8 build. |
-| `bundle`, `rx570`, `service-rx570` | Builds the image. |
+| `Release M2 is not installed … Set CATALINA_MODEL_KEY` | Set the key in the stack environment and redeploy |
+| `is not an age identity` | Use the single line that starts with `AGE-SECRET-KEY-` |
+| `Could not decrypt archive` | The key does not belong to this release |
+| `Could not download` or `SHA-256 mismatch` | Check that the host can download GitHub release assets, then restart. Verified parts are kept, so only missing parts are downloaded again |
+| `Mount a writable volume at /data` | A bind-mounted directory must be writable by uid 1000 |
+| `The configured CUDA device is unavailable` | Check the NVIDIA Container Toolkit and `CATALINA_NVIDIA_DEVICE` |
+| RX 570 errors about Vulkan or the PCI device | Check `CATALINA_RX570_RENDER` and `CATALINA_RX570_GID` |
 
-The fixture containers run with networking disabled and use generated test data. GPU kernels and voice synthesis require a separate GPU test. [Smoke test](tests/smoke-deployment.sh) · [GitHub-hosted runner specifications](https://docs.github.com/en/actions/reference/runners/github-hosted-runners#standard-runners-for-public-repositories)
+To reinstall from scratch, remove the stack with its volume (`docker compose down --volumes`) and start it again with the key.
 
-From this repository's checkout, run the workflow for a pushed branch. Set `branch` to your test branch to verify it, or to `master` to publish. The command returns the run URL. [GitHub CLI manual](https://cli.github.com/manual/gh_workflow_run)
+## Images
 
-```sh
-branch=your-test-branch
-gh workflow run images.yaml --ref "$branch"
+All images are `linux/amd64` and can be pulled anonymously from `ghcr.io/df-wu/catalina-voice-lab-models`.
+
+| Tag | Content | Moves |
+| --- | --- | --- |
+| `M2-cuda`, `M2-p4`, `M2-rx570` | Latest patch of M2. Deployments use these | With each M2 patch release |
+| `M2.0-cuda`, … | One patch release | Never |
+| `edge-cuda`, `edge-p4`, `edge-rx570` | The `master` branch with its newest release lock, for development | With each change on `master` |
+
+| Image | Base |
+| --- | --- |
+| `cuda` | PyTorch 2.9.1, CUDA 12.8, cuDNN 9 |
+| `p4` | PyTorch 2.9.1, CUDA 12.6 (includes Pascal `sm_60` kernels); FP16 and no CUDA graphs by default |
+| `rx570` | Python with CPU PyTorch 2.7.1, ONNX Runtime, and the Mesa RADV Vulkan driver |
+
+The `service-*-M1` and older tags belong to the M1 deployments and are no longer updated. To move an M1 stack to M2, replace its Compose file with the recipe above, supply the key once, and then delete the old `runtime` and `models` volumes of that stack.
+
+## Build and test
+
+GitHub Actions checks every pull request: the release locks against the SHA-256 that GitHub reports for each asset, the Compose recipes, the shell scripts, and a build of every image followed by [`tests/smoke.sh`](tests/smoke.sh). The smoke test installs an encrypted fixture release without a network or GPU and checks the rejected cases (no key, wrong key, corrupt part), reuse without the key, a runtime-only patch, a mounted development runtime, and the image's PyTorch environment. Pushes to `master` publish the `edge-*` images; release tags publish the release images. [Workflows](.github/workflows) · [Releasing](RELEASING.md)
+
+To build and test an image locally:
+
+```bash
+docker buildx build --load -f images/Dockerfile --target cuda --build-arg RELEASE=M2 -t catalina-ci:cuda .
+bash tests/smoke.sh catalina-ci:cuda
+bash tests/check-release.sh   # needs an authenticated gh
 ```
 
-To run the CUDA smoke test locally, use a Linux amd64 host with Docker CLI and Engine 26 or later. Build the two service images and pass their local tags to the script. The script removes its temporary volumes on exit. [Docker volume subpath support](https://docs.docker.com/engine/release-notes/26.0/#new)
-
-```sh
-docker buildx build --load --platform linux/amd64 -f images/service-bundle.Dockerfile -t catalina-ci:bundle images
-docker buildx build --load --platform linux/amd64 -f images/service-cuda.Dockerfile -t catalina-ci:cuda images
-bash tests/smoke-deployment.sh catalina-ci:bundle catalina-ci:cuda
-```
-
-## Dependency images
-
-The `bundle` and `rx570` tags provide the download tools and the RX 570 runtime dependencies.
-
-```sh
-docker pull ghcr.io/df-wu/catalina-voice-lab-models:bundle
-docker pull ghcr.io/df-wu/catalina-voice-lab-models:rx570
-```
-
-If you change `bundle.Dockerfile` or `rx570.Dockerfile`, publish that base first. Inspect its commit tag with `docker buildx imagetools inspect`, then update the matching service Dockerfile's `FROM` digest and run CI again. The CUDA service uses a pinned upstream PyTorch base.
-
-## Existing M1 model release
-
-The approved Catalina and Claudia M1 weights are distributed in eight encrypted `tts-v1.1` parts. For manual restoration, download the parts and SHA-256 list from that release, verify them, concatenate them in filename order, and decrypt with the identity available to authorized operators. [M1 release](https://github.com/DF-wu/catalina-voice-lab-models/releases/tag/tts-voices-m1) · [Encrypted download and SHA-256 checksums](https://github.com/DF-wu/catalina-voice-lab-models/releases/tag/tts-v1.1)
+GPU synthesis is tested on real hardware before each release; see [RELEASING.md](RELEASING.md#release-checks).

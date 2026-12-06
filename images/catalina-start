@@ -1,0 +1,238 @@
+#!/usr/bin/env bash
+# Entrypoint of the Catalina TTS images.
+#
+# 1. Installs the release named in the image's release lock into /data/releases/, unless it is
+#    already installed. The private runtime and the voices are published as age-encrypted
+#    archives; CATALINA_MODEL_KEY (the deployer's age identity) decrypts them. Once the release
+#    is installed, the key is no longer needed.
+# 2. Points /bundle and /lab/runtime at the release and starts the service.
+#
+# Release lock format (one statement per line; blank lines and # comments are ignored):
+#   release <name>                  Release name, such as M2.
+#   archive <id> <tar.zst|tar.gz>   Starts an encrypted archive, extracted into <id>/.
+#   part <sha256> <url>             A part of the current archive; parts are joined in order.
+#   install <id>/<path> <dest>      Moves an extracted path to <dest> in the release, in order.
+# The release must end up with bundle/ (assets, deps, upstream, graphs) and runtime/.
+#
+# Development: CATALINA_RUNTIME_DIR runs a mounted runtime directory instead of the release's.
+# With CATALINA_BUNDLE_DIR as well, the image installs nothing and needs no key.
+set -euo pipefail
+
+lock=${CATALINA_RELEASE_LOCK:-/etc/catalina/release.lock}
+data=/data
+run=/tmp/catalina
+sha_pattern='^[0-9a-f]{64}$'
+
+say() { printf 'catalina-start: %s\n' "$*" >&2; }
+fail() {
+  say "$1"
+  exit "${2:-1}"
+}
+
+release=''
+archives=()
+installs=()
+declare -A format=() parts=()
+current=''
+while read -r kind first second rest; do
+  case $kind in
+    '' | '#'*) continue ;;
+    release) release=$first ;;
+    archive)
+      [[ $first =~ ^[a-z0-9-]+$ && ($second == tar.zst || $second == tar.gz) && -z ${format[$first]:-} ]] ||
+        fail "Invalid archive line in $lock: $first $second"
+      current=$first
+      archives+=("$first")
+      format[$first]=$second
+      ;;
+    part)
+      [[ -n $current && $first =~ $sha_pattern && -n $second ]] || fail "Invalid part line in $lock: $first"
+      parts[$current]+="$first $second"$'\n'
+      ;;
+    install)
+      [[ -n ${format[${first%%/*}]:-} && $first == */* && -n $second && $first != *..* && $second != *..* && $second != /* ]] ||
+        fail "Invalid install line in $lock: $first $second"
+      installs+=("$first $second")
+      ;;
+    *) fail "Unknown statement in $lock: $kind" ;;
+  esac
+  [[ -z $rest || $rest == '#'* ]] || fail "Unexpected text in $lock: $rest"
+done <"$lock"
+[[ $release =~ ^[A-Za-z0-9._-]+$ && ${#archives[@]} -gt 0 ]] || fail "$lock names no release or archives."
+lock_sha=$(sha256sum "$lock")
+target=$data/releases/$release-${lock_sha:0:12}
+
+mkdir -p "$run/work"
+identity=$run/identity
+stage=''
+cleanup() {
+  rm -f -- "$identity"
+  if [[ -n $stage ]]; then
+    rm -rf -- "$stage"
+  fi
+}
+trap cleanup EXIT
+
+load_identity() {
+  local key=${CATALINA_MODEL_KEY:-}
+  if [[ -z $key && -n ${CATALINA_MODEL_KEY_FILE:-} ]]; then
+    key=$(<"$CATALINA_MODEL_KEY_FILE")
+  fi
+  if [[ -z $key ]]; then
+    fail "Release $release is not installed in $data yet. Set CATALINA_MODEL_KEY to the age identity (the AGE-SECRET-KEY-... line) so it can be installed." 2
+  fi
+  (umask 077 && printf '%s\n' "$key" >"$identity")
+  # age-keygen 1.0 exits with 0 even when it rejects the input, so check its output instead.
+  [[ $(age-keygen -y "$identity" 2>/dev/null) == age1* ]] ||
+    fail 'CATALINA_MODEL_KEY is not an age identity. Use the line that starts with AGE-SECRET-KEY-.' 2
+}
+
+# Downloads one part into the shared download cache unless a verified copy is already there.
+fetch_part() {
+  local sha=$1 url=$2 file=$data/downloads/$1
+  if [[ -f $file ]] && printf '%s  %s\n' "$sha" "$file" | sha256sum --check --status; then
+    return 0
+  fi
+  curl --fail --silent --show-error --location --retry 5 --retry-delay 3 --connect-timeout 30 \
+    --output "$file.download" -- "$url" || {
+    say "Could not download $url"
+    return 1
+  }
+  if ! printf '%s  %s\n' "$sha" "$file.download" | sha256sum --check --status; then
+    rm -f -- "$file.download"
+    say "SHA-256 mismatch for $url"
+    return 1
+  fi
+  mv -f -- "$file.download" "$file"
+}
+
+# Each archive is kept extracted under /data/archives/<id>-<hash of its lock lines>, so a release
+# that changes one archive, such as a runtime patch, only downloads and decrypts that archive.
+archive_dir() {
+  local hash
+  hash=$(printf '%s\n%s' "${format[$1]}" "${parts[$1]}" | sha256sum)
+  printf '%s/archives/%s-%s' "$data" "$1" "${hash:0:12}"
+}
+
+# Downloads the parts of the given archives in parallel.
+fetch_parts() {
+  local id sha url pid count=0 failed=0 pids=()
+  for id in "$@"; do
+    while read -r sha url; do
+      [[ -n $sha ]] || continue
+      fetch_part "$sha" "$url" &
+      pids+=($!)
+      count=$((count + 1))
+    done <<<"${parts[$id]:-}"
+  done
+  say "Downloading $count encrypted part(s)"
+  for pid in "${pids[@]}"; do
+    wait "$pid" || failed=1
+  done
+  ((failed == 0)) || fail 'Could not download the release. Check the network and restart; verified parts are kept.'
+}
+
+extract_archive() {
+  local id=$1 sha url files=() manifest compression=--gzip out
+  out=$stage/$id
+  while read -r sha url; do
+    [[ -n $sha ]] && files+=("$data/downloads/$sha")
+  done <<<"${parts[$id]:-}"
+  ((${#files[@]} > 0)) || fail "Archive $id in $lock has no parts."
+  [[ ${format[$id]} == tar.zst ]] && compression=--zstd
+  say "Decrypting and extracting $id"
+  mkdir -- "$out"
+  if ! cat -- "${files[@]}" | age --decrypt --identity "$identity" |
+    tar --extract "$compression" --no-same-owner --no-same-permissions --file - --directory "$out"; then
+    fail "Could not decrypt archive $id. Check that CATALINA_MODEL_KEY is the identity for release $release."
+  fi
+  while IFS= read -r -d '' manifest; do
+    (cd -- "${manifest%/*}" && sha256sum --quiet --strict --check manifest.sha256) ||
+      fail "Archive $id failed its manifest check: ${manifest#"$stage/"}"
+  done < <(find "$out" -maxdepth 2 -name manifest.sha256 -print0)
+  chmod -R a+rX -- "$out"
+  mv -T -- "$out" "$(archive_dir "$id")"
+}
+
+install_release() {
+  exec 9>"$data/.lock"
+  flock 9
+  if [[ -d $target ]]; then
+    # A container stopped right after installing may have left files behind.
+    remove_unused
+    return 0
+  fi
+  # A stopped container can leave a staging directory behind.
+  rm -rf -- "$data"/.stage.*
+  mkdir -p -- "$data/downloads" "$data/archives" "$data/releases"
+  stage=$(mktemp -d "$data/.stage.XXXXXXXX")
+
+  local id entry src dest missing=()
+  for id in "${archives[@]}"; do
+    [[ -d $(archive_dir "$id") ]] || missing+=("$id")
+  done
+  if ((${#missing[@]} > 0)); then
+    say "Installing release $release into $data: ${missing[*]}."
+    load_identity
+    fetch_parts "${missing[@]}"
+    for id in "${missing[@]}"; do
+      extract_archive "$id"
+    done
+  else
+    say "Installing release $release from archives already in $data."
+  fi
+
+  # Assemble the release from hard links to the archives.
+  mkdir -- "$stage/release"
+  for entry in "${installs[@]}"; do
+    read -r src dest <<<"$entry"
+    id=${src%%/*}
+    src=$(archive_dir "$id")/${src#*/}
+    [[ -e $src ]] || fail "Install source ${entry% *} is missing from archive $id."
+    rm -rf -- "${stage:?}/release/$dest"
+    mkdir -p -- "$(dirname -- "$stage/release/$dest")"
+    if ! cp -al -- "$src" "$stage/release/$dest" 2>/dev/null; then
+      # The volume does not support hard links: copy instead.
+      rm -rf -- "${stage:?}/release/$dest"
+      cp -a -- "$src" "$stage/release/$dest"
+    fi
+  done
+  [[ -d $stage/release/bundle/assets && -f $stage/release/runtime/deploy/entrypoint.sh ]] ||
+    fail "Release $release does not provide bundle/assets and runtime/deploy/entrypoint.sh."
+  # Each archive was verified above; manifests of replaced trees would no longer match.
+  find "$stage/release" -maxdepth 2 -name manifest.sha256 -delete
+  cp -- "$lock" "$stage/release/release.lock"
+  mv -T -- "$stage/release" "$target"
+
+  rm -rf -- "$stage"
+  stage=''
+  remove_unused
+  say "Release $release is installed."
+}
+
+# Keeps only the installed release and its archives. Runs under the lock and needs no key.
+remove_unused() {
+  local id dir keep=()
+  for id in "${archives[@]}"; do
+    keep+=("$(archive_dir "$id")")
+  done
+  find "$data/releases" -mindepth 1 -maxdepth 1 ! -path "$target" -exec rm -rf -- {} +
+  for dir in "$data"/archives/*; do
+    [[ ! -e $dir || " ${keep[*]} " == *" $dir "* ]] || rm -rf -- "$dir"
+  done
+  rm -rf -- "$data/downloads" "$data"/.stage.*
+}
+
+if [[ -z ${CATALINA_RUNTIME_DIR:-} || -z ${CATALINA_BUNDLE_DIR:-} ]]; then
+  [[ -w $data ]] || fail "Mount a writable volume at $data for the release (about 10 GiB during the first start)."
+  install_release
+  exec 9>&-
+fi
+
+ln -sfn -- "${CATALINA_BUNDLE_DIR:-$target/bundle}" "$run/bundle"
+ln -sfn -- "${CATALINA_RUNTIME_DIR:-$target/runtime}" "$run/runtime"
+[[ -f /lab/runtime/deploy/entrypoint.sh && -d /bundle/assets ]] ||
+  fail 'The runtime or bundle directory is incomplete.'
+cleanup
+unset CATALINA_MODEL_KEY CATALINA_MODEL_KEY_FILE
+exec bash /lab/runtime/deploy/entrypoint.sh "$@"
