@@ -33,6 +33,9 @@ if [[ ! -d /models/fixture ]]; then
   [[ $(<"$secret") == ci-fixture ]]
   mkdir -p /models/fixture/{assets,deps,upstream}
   printf '%s\n' fixture > /models/fixture/assets/check.txt
+  # A bundle torchaudio that the Pascal image must not import.
+  mkdir -p /models/fixture/deps/torchaudio
+  printf '%s\n' 'raise ImportError("bundle torchaudio shadowed the image build")' > /models/fixture/deps/torchaudio/__init__.py
 fi
 rm -f -- "$secret"
 EOF
@@ -44,11 +47,20 @@ set -euo pipefail
 [[ $(< /assets/check.txt) == fixture ]]
 [[ -d /deps && -d /upstream && ! -e /run/secrets/github_token ]]
 python - <<'PY'
+import os
+
 import torch
 
 assert torch.version.cuda, "Expected a CUDA build of PyTorch"
 assert torch.backends.cudnn.version(), "Expected a usable cuDNN library"
 assert torch.tensor([2, 3], device="cpu").sum().item() == 5
+if os.path.isdir("/opt/catalina/cuda126"):
+    import torchaudio
+
+    assert "sm_60" in torch._C._cuda_getArchFlags(), "Expected Pascal kernels"
+    assert torchaudio.__file__.startswith("/opt/catalina/cuda126/"), torchaudio.__file__
+    assert os.environ["CATALINA_PRECISION"] == "fp16"
+    print(f"Pascal build: torchaudio {torchaudio.__version__}")
 print(f"PyTorch {torch.__version__}, CUDA {torch.version.cuda}, cuDNN {torch.backends.cudnn.version()}")
 PY
 EOF
