@@ -29,9 +29,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      # The release tag or rerun's own image list, used only for <component>-M1.<p>.
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
+          path: event
+      # The moving tags always follow the current M1 branch, so rerunning an older job
+      # cannot roll them back.
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: refs/heads/M1
+          persist-credentials: false
+          path: current
 
       - name: Copy the release images to the M1 tags
         env:
@@ -45,21 +54,28 @@ jobs:
             exit 1
           fi
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          while read -r component commit; do
-            [[ -z $component || $component == \#* ]] && continue
-            [[ $component =~ ^service-(bundle|cuda|p4|rx570)$ && $commit =~ ^[0-9a-f]{40}$ ]]
-            source="$IMAGE:$component-$commit"
-            tags=(--tag "$IMAGE:$component-M1")
-            [[ -n $RELEASE ]] && tags+=(--tag "$IMAGE:$component-$RELEASE")
-            # The initializer was first published as :M1; keep that name working.
-            [[ $component == service-bundle ]] && tags+=(--tag "$IMAGE:M1")
-            docker buildx imagetools create "${tags[@]}" "$source"
-            expected=$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$source")
-            for tag in "${tags[@]}"; do
-              [[ $tag == --tag ]] && continue
-              actual=$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$tag")
-              test "$actual" = "$expected"
-              echo "$tag -> $source"
-            done
-          done < releases/M1.images
+          # promote IMAGE_LIST SUFFIX: copy each <component>-<commit> to <component>-<SUFFIX>.
+          promote() {
+            local component commit source target expected
+            while read -r component commit; do
+              [[ -z $component || $component == \#* ]] && continue
+              [[ $component =~ ^service-(bundle|cuda|p4|rx570)$ && $commit =~ ^[0-9a-f]{40}$ ]]
+              source="$IMAGE:$component-$commit"
+              target="$IMAGE:$component-$2"
+              docker buildx imagetools create --prefer-index=false --tag "$target" "$source"
+              expected=$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$source")
+              test "$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$target")" = "$expected"
+              echo "$target -> $source"
+              # The initializer was first published as :M1; keep that name working.
+              if [[ $component == service-bundle && $2 == M1 ]]; then
+                docker buildx imagetools create --prefer-index=false --tag "$IMAGE:M1" "$source"
+                test "$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$IMAGE:M1")" = "$expected"
+                echo "$IMAGE:M1 -> $source"
+              fi
+            done < "$1"
+          }
+          promote current/releases/M1.images M1
+          if [[ -n $RELEASE ]]; then
+            promote event/releases/M1.images "$RELEASE"
+          fi
           docker logout ghcr.io
