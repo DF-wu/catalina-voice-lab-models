@@ -1,4 +1,4 @@
-# Catalina TTS on an AMD RX 570 through Vulkan. The CPU runs the GPT, so give it 8 threads.
+# Catalina TTS on an AMD RX 570 through Vulkan; the GPT runs on 8 CPU threads.
 # NVIDIA GPUs: compose.yaml or compose.p4.yaml. Guide: https://github.com/DF-wu/catalina-voice-lab-models
 services:
   catalina-tts:
