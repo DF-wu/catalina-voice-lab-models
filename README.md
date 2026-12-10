@@ -1,12 +1,12 @@
 # Catalina TTS
 
-Catalina TTS serves the Catalina (`kanna`) and Claudia (`natsume`) voices in Taiwanese Mandarin, English, and Japanese through an OpenAI-compatible speech API. This public repository publishes everything a host needs to run it: one Docker image per GPU family, the Compose recipes, and the age-encrypted voices. The source code and training work stay in the private Catalina Voice Lab repository.
+Catalina TTS serves the Catalina (`kanna`) and Claudia (`natsume`) voices in Taiwanese Mandarin, English, and Japanese through an OpenAI-compatible speech API. This public repository hosts the Docker images, Compose recipes, and age-encrypted voices for the archived GPT-SoVITS v2ProPlus line.
 
-The current release is **M2**. [Releases](https://github.com/DF-wu/catalina-voice-lab-models/releases) · [How releases are made](RELEASING.md)
+**M2.0** is the last deployment release for this line. Its images can still run existing stacks and rollbacks. GSV v5 and Drama3 are available as private pre-releases. [Deployment releases](https://github.com/DF-wu/catalina-voice-lab-models/releases) · [Release process](RELEASING.md) · [DF Voice Lab](https://github.com/DF-wu/df-voice-lab)
 
 ## Deploy
 
-You need a Linux x86-64 host with Docker Engine 28 or later and the Compose plugin, about 15 GiB of free disk space, and the age identity: the line that starts with `AGE-SECRET-KEY-` in the private key document. [Private key document](https://github.com/DF-wu/catalina-voice-lab/releases/download/tts-v1-keys/M1-DEPLOYMENT-KEY.md)
+You need a Linux x86-64 host with Docker Engine 28 or later and the Compose plugin, about 15 GiB of free disk space, and the age identity: the line that starts with `AGE-SECRET-KEY-` in the private key document. [Private key document](https://github.com/DF-wu/df-voice-lab/releases/download/tts-v1-keys/M1-DEPLOYMENT-KEY.md)
 
 1. Pick the recipe for your GPU.
 
