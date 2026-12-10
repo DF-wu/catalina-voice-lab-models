@@ -1,10 +1,12 @@
 # Releasing
 
-A release is a Git tag `M<n>.<p>` on this repository. Its images contain `releases/M<n>.lock`, which names the encrypted archives to install. Releases are built by CI; nothing is built or uploaded by hand except the encrypted archives.
+M1 and M2 are archived GPT-SoVITS v2ProPlus releases. Keep their published tags, images, and encrypted assets available for rollback. The instructions below describe their existing packaging. GSV v5 and Drama3 currently ship as pre-releases in the private repository. Promotion to a deployment release requires the voice and GPU checks for that line. [DF Voice Lab release status](https://github.com/DF-wu/df-voice-lab/blob/master/STATUS.md)
+
+Deployment releases use a Git tag `M<n>.<p>`. The CI-built images contain `releases/M<n>.lock`, which lists the encrypted archives to install.
 
 ## What goes where
 
-| | Private `catalina-voice-lab` | This repository | Deployments, such as `myServices` |
+| | Private `df-voice-lab` | This repository | Deployments, such as `myServices` |
 | --- | --- | --- | --- |
 | Holds | Source code, corpora, experiments, plaintext weights, the age identity | Dockerfile, CI, release locks, Compose recipes, age-encrypted archives | A copy of one Compose recipe and the stack's environment |
 | Decides | Which weights become a voice version (release gate, ADR, model card) | How the release is packaged and published | Which GPU recipe and voice to run |
