@@ -2,15 +2,22 @@
 set -euo pipefail
 umask 077
 
-model_name=Drama-35B-A3B-v3-Q4_K.gguf
-model_sha=2a57b14c9b208a2ff833ab7305b920ca8f154ad807004a52d96a86a90a55523e
-model_url=https://huggingface.co/sakasegawa/drama-3-GGUF/resolve/9a01354d04ab6eb521bc9cdfc56ab6824c474af2/$model_name
+model_id=${CATALINA_MODEL_ID:-drama-3}
+if [[ ! $model_id =~ ^[[:alnum:]][[:alnum:]_.-]*(:[[:alnum:]][[:alnum:]_.-]*)?$ || ${model_id,,} == *.gguf ]]; then
+    echo "Set CATALINA_MODEL_ID to a catalog NAME or NAME:TYPE from 'speech models'." >&2
+    exit 1
+fi
+
+if [[ ${model_id%%:*} != drama-3 ]]; then
+    unset CATALINA_MODEL_KEY
+    exec speech serve "$model_id" "$@"
+fi
+
 voices_sha=a12bad489f444ef7c55ec2f9265b4bce1bb46ec746fdd4952a357c20d957ba4c
 voices_url=https://github.com/DF-wu/catalina-voice-lab-models/releases/download/drama3-assets/drama3-voices.tar.gz.age
 
-model=/data/drama3/models/$model_sha/$model_name
 voices=/data/drama3/voices/$voices_sha
-mkdir -p -- "${model%/*}" "${voices%/*}"
+mkdir -p -- "${voices%/*}"
 exec 9>/data/drama3/install.lock
 flock 9
 
@@ -31,18 +38,11 @@ if [[ ! -d $voices ]]; then
     trap - EXIT
 fi
 
-if [[ ! -f $model ]]; then
-    partial=$model.part
-    echo "Downloading or resuming the 20.8 GB Drama3 model..."
-    # A stopped container may have completed the transfer without verifying it.
-    if [[ ! -f $partial || $(stat -c %s -- "$partial") != 20787264352 ]]; then
-        curl -fsSL --retry 3 --continue-at - --output "$partial" "$model_url"
-    fi
-    if ! printf '%s  %s\n' "$model_sha" "$partial" | sha256sum --check --strict; then
-        rm -- "$partial"
-        exit 1
-    fi
-    mv -- "$partial" "$model"
+# Reuse the verified Q4_K file from installations that predate the catalog cache.
+legacy_model=/data/drama3/models/2a57b14c9b208a2ff833ab7305b920ca8f154ad807004a52d96a86a90a55523e/Drama-35B-A3B-v3-Q4_K.gguf
+model=$model_id
+if [[ ( $model_id == drama-3 || $model_id == drama-3:q4_k ) && -f $legacy_model ]]; then
+    model=$legacy_model
 fi
 
 exec 9>&-

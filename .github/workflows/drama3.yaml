@@ -61,6 +61,12 @@ jobs:
             exit 1
           fi
           grep -F 'Set the existing Catalina age identity' startup.log
+          if docker run --rm --network none --entrypoint drama3-serve \
+            --env CATALINA_MODEL_ID=catalina-ci-unknown-model "$IMAGE:drama3-$VARIANT" >catalog.log 2>&1; then
+            echo "Bootstrap accepted a model outside the catalog" >&2
+            exit 1
+          fi
+          grep -F 'nor a model of the catalog' catalog.log
 
       - name: Publish to GHCR
         if: github.ref == 'refs/heads/master'
