@@ -1,0 +1,51 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+
+model_name=Drama-35B-A3B-v3-Q4_K.gguf
+model_sha=2a57b14c9b208a2ff833ab7305b920ca8f154ad807004a52d96a86a90a55523e
+model_url=https://huggingface.co/sakasegawa/drama-3-GGUF/resolve/9a01354d04ab6eb521bc9cdfc56ab6824c474af2/$model_name
+voices_sha=a12bad489f444ef7c55ec2f9265b4bce1bb46ec746fdd4952a357c20d957ba4c
+voices_url=https://github.com/DF-wu/catalina-voice-lab-models/releases/download/drama3-assets/drama3-voices.tar.gz.age
+
+model=/data/drama3/models/$model_sha/$model_name
+voices=/data/drama3/voices/$voices_sha
+mkdir -p -- "${model%/*}" "${voices%/*}"
+exec 9>/data/drama3/install.lock
+flock 9
+
+if [[ ! -d $voices ]]; then
+    : "${CATALINA_MODEL_KEY:?Set the existing Catalina age identity in the stack environment on first start}"
+    staging=$(mktemp -d "${voices}.XXXXXXXX")
+    trap 'rm -rf -- "$staging"' EXIT
+    archive=$staging/voices.age
+    echo "Installing the Catalina and Claudia voice files..."
+    curl -fsSL --retry 3 --output "$archive" "$voices_url"
+    printf '%s  %s\n' "$voices_sha" "$archive" | sha256sum --check --strict
+    printf '%s\n' "$CATALINA_MODEL_KEY" | age --decrypt -i - "$archive" |
+        tar --extract --gzip --file=- --directory="$staging" --no-same-owner --no-same-permissions             kanna.voice.gguf natsume.voice.gguf
+    test -s "$staging/kanna.voice.gguf"
+    test -s "$staging/natsume.voice.gguf"
+    rm -- "$archive"
+    mv -T -- "$staging" "$voices"
+    trap - EXIT
+fi
+
+if [[ ! -f $model ]]; then
+    partial=$model.part
+    echo "Downloading or resuming the 20.8 GB Drama3 model..."
+    # A stopped container may have completed the transfer without verifying it.
+    if [[ ! -f $partial || $(stat -c %s -- "$partial") != 20787264352 ]]; then
+        curl -fsSL --retry 3 --continue-at - --output "$partial" "$model_url"
+    fi
+    if ! printf '%s  %s\n' "$model_sha" "$partial" | sha256sum --check --strict; then
+        rm -- "$partial"
+        exit 1
+    fi
+    mv -- "$partial" "$model"
+fi
+
+exec 9>&-
+unset CATALINA_MODEL_KEY
+exec speech serve "$model" --add-voice "kanna=$voices/kanna.voice.gguf" \
+    --add-voice "natsume=$voices/natsume.voice.gguf" "$@"

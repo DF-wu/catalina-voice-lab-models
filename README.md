@@ -1,8 +1,18 @@
 # Catalina TTS
 
-Catalina TTS serves the Catalina (`kanna`) and Claudia (`natsume`) voices in Taiwanese Mandarin, English, and Japanese through an OpenAI-compatible speech API. This public repository hosts the Docker images, Compose recipes, and age-encrypted voices for the archived GPT-SoVITS v2ProPlus line.
+Catalina TTS serves the Catalina (`kanna`) and Claudia (`natsume`) voices in Taiwanese Mandarin, English, and Japanese through an OpenAI-compatible speech API. This public repository hosts Docker images, Compose recipes, and age-encrypted voices for Drama3 and the archived GPT-SoVITS v2ProPlus line.
 
-**M2.0** is the last deployment release for this line. Its images can still run existing stacks and rollbacks. GSV v5 and Drama3 are available as private pre-releases. [Deployment releases](https://github.com/DF-wu/catalina-voice-lab-models/releases) · [Release process](RELEASING.md) · [DF Voice Lab](https://github.com/DF-wu/df-voice-lab)
+**M2.0** is the last deployment release for this line. Its images can still run existing stacks and rollbacks. The Drama3 preview uses the published speech.cpp images below. GSV v5 is available as a private pre-release. [Deployment releases](https://github.com/DF-wu/catalina-voice-lab-models/releases) · [Release process](RELEASING.md) · [DF Voice Lab](https://github.com/DF-wu/df-voice-lab)
+
+## Deploy Drama3
+
+Use [the standalone Drama3 Compose file](deploy/drama3.compose.yaml) on a Linux x86-64 Docker host. In the stack environment, set `CATALINA_MODEL_KEY` to the existing Catalina age identity. Start with `docker compose -f drama3.compose.yaml up -d`. Compose pulls the GPU-specific image from GHCR. On first start the service downloads and verifies the public 20.8 GB Drama3 model and installs both encrypted voice presets in the `drama3-data` volume. Reserve at least 30 GB of disk and 32 GiB of RAM. [Existing identity (private)](https://github.com/DF-wu/df-voice-lab/releases/download/tts-v1-keys/M1-DEPLOYMENT-KEY.md)
+
+NVIDIA uses the default variant. The NVIDIA Container Toolkit must supply a CDI spec with Vulkan support. Set `CATALINA_GPU_DEVICE` to a name from `nvidia-ctk cdi list` to select a different GPU. For RX 570, set `CATALINA_DRAMA3_VARIANT=rx570` and set `CATALINA_GPU_DEVICE=/dev/dri/renderD128` or the correct render node from `/dev/dri/by-path`.
+
+Open `http://127.0.0.1:8000/` for the speech.cpp page. The API at `http://127.0.0.1:8000/v1` supports WAV, PCM, and SSE, with `kanna` and `natsume` available in one process. [Stack settings and API examples](https://github.com/DF-wu/myServices/tree/master/catalina-tts)
+
+The [Drama3 workflow](.github/workflows/drama3.yaml) builds and checks both variants, then publishes `drama3-nvidia` and `drama3-rx570` to GHCR from `master`. A weekly build and manual runs pick up the latest stable speech.cpp release.
 
 ## Deploy
 
