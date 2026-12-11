@@ -2,7 +2,7 @@
 set -euo pipefail
 umask 077
 
-model_id=${CATALINA_MODEL_ID:-drama-3}
+model_id=${CATALINA_MODEL_ID:-drama-3:q4_k}
 if [[ ! $model_id =~ ^[[:alnum:]][[:alnum:]_.-]*(:[[:alnum:]][[:alnum:]_.-]*)?$ || ${model_id,,} == *.gguf ]]; then
     echo "Set CATALINA_MODEL_ID to a catalog NAME or NAME:TYPE from 'speech models'." >&2
     exit 1
