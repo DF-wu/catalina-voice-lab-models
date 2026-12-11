@@ -8,8 +8,9 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
-    # The native page is available when speech.cpp listens on host loopback.
-    network_mode: host
+    # Publish the page and API through the image's HTTP listener.
+    ports:
+      - "${CATALINA_TTS_BIND:-0.0.0.0}:${CATALINA_TTS_PORT:-8000}:8000"
     environment:
       # Existing age identity. Required on first start with an empty data volume.
       CATALINA_MODEL_KEY: ${CATALINA_MODEL_KEY:-}
@@ -20,18 +21,14 @@ services:
       - drama3-data:/data
     tmpfs:
       - /tmp
-    entrypoint: ["drama3-serve"]
+    entrypoint: ["drama3-http"]
     command:
-      - --host
-      - 127.0.0.1
-      - --port
-      - "${CATALINA_TTS_PORT:-8000}"
       - --device
       - Vulkan0
       - --threads
       - "${CATALINA_DRAMA3_THREADS:-8}"
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:${CATALINA_TTS_PORT:-8000}/health"]
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/health"]
       interval: 10s
       timeout: 5s
       retries: 6

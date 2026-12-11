@@ -1,0 +1,15 @@
+#!/bin/bash
+set -euo pipefail
+
+drama3-serve --host 127.0.0.1 --port 8080 "$@" &
+speech_pid=$!
+nginx -c /etc/drama3-nginx.conf &
+nginx_pid=$!
+
+stop_services() {
+    kill "$speech_pid" "$nginx_pid" 2>/dev/null || true
+    wait "$speech_pid" "$nginx_pid" 2>/dev/null || true
+}
+trap stop_services EXIT
+trap 'exit 0' INT TERM
+wait -n "$speech_pid" "$nginx_pid"
