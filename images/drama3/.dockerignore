@@ -1,5 +1,3 @@
 *
 !Dockerfile
 !drama3-serve
-!drama3-http
-!drama3-nginx.conf

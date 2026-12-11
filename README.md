@@ -10,7 +10,7 @@ Use [the standalone Drama3 Compose file](deploy/drama3.compose.yaml) on a Linux 
 
 NVIDIA uses the default variant. The NVIDIA Container Toolkit must supply a CDI spec with Vulkan support. Set `CATALINA_GPU_DEVICE` to a name from `nvidia-ctk cdi list` to select a different GPU. For RX 570, set `CATALINA_DRAMA3_VARIANT=rx570` and set `CATALINA_GPU_DEVICE=/dev/dri/renderD128` or the correct render node from `/dev/dri/by-path`.
 
-Open `http://<docker-host>:8000/` for the speech.cpp page. Compose publishes port `8000` by default. Set `CATALINA_TTS_PORT` to change the host port or `CATALINA_TTS_BIND` to select a host interface. The API at `http://<docker-host>:8000/v1` supports WAV, PCM, and SSE, with `kanna` and `natsume` available in one process. [Stack settings and API examples](https://github.com/DF-wu/myServices/tree/master/catalina-tts)
+The Speech API listens at `http://<docker-host>:8000/v1` and supports WAV, PCM, and SSE, with `kanna` and `natsume` available in one process. Compose publishes the host port directly. Set `CATALINA_TTS_PORT` to change it or `CATALINA_TTS_BIND` to bind to a specific interface. An existing reverse proxy can use this published port as its upstream. speech.cpp serves its native page only in loopback mode. [Stack settings and API examples](https://github.com/DF-wu/myServices/tree/master/catalina-tts) · [speech.cpp access rules](https://github.com/nyosegawa/speech.cpp/blob/HEAD/docs/server.md#access)
 
 The [Drama3 workflow](.github/workflows/drama3.yaml) builds and checks both variants, then publishes `drama3-nvidia` and `drama3-rx570` to GHCR from `master`. A weekly build and manual runs pick up the latest stable speech.cpp release.
 

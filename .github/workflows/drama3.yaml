@@ -44,7 +44,7 @@ jobs:
 
       - name: Validate bootstrap and Compose
         run: |
-          shellcheck images/drama3/drama3-serve images/drama3/drama3-http
+          shellcheck images/drama3/drama3-serve
           docker compose -f deploy/drama3.compose.yaml config --quiet
 
       - name: Build and smoke-test
@@ -56,8 +56,6 @@ jobs:
           docker run --rm "$IMAGE:drama3-$VARIANT" --version
           docker run --rm --entrypoint bash "$IMAGE:drama3-$VARIANT" -ec \
             'command -v age; command -v flock; command -v tar; bash -n /usr/local/bin/drama3-serve'
-          docker run --rm --read-only --cap-drop ALL --tmpfs /tmp --entrypoint nginx \
-            "$IMAGE:drama3-$VARIANT" -t -c /etc/drama3-nginx.conf
           if docker run --rm --entrypoint drama3-serve "$IMAGE:drama3-$VARIANT" >startup.log 2>&1; then
             echo "Bootstrap accepted an empty installation without a key" >&2
             exit 1

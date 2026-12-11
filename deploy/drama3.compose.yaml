@@ -8,7 +8,7 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
-    # Publish the page and API through the image's HTTP listener.
+    # Accept LAN clients or an existing reverse proxy on the published port.
     ports:
       - "${CATALINA_TTS_BIND:-0.0.0.0}:${CATALINA_TTS_PORT:-8000}:8000"
     environment:
@@ -21,8 +21,12 @@ services:
       - drama3-data:/data
     tmpfs:
       - /tmp
-    entrypoint: ["drama3-http"]
+    entrypoint: ["drama3-serve"]
     command:
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
       - --device
       - Vulkan0
       - --threads

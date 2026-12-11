@@ -21,11 +21,10 @@ EOF
 
 FROM debian:trixie-slim AS runtime
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      age ca-certificates curl libgomp1 libvulkan1 nginx \
+      age ca-certificates curl libgomp1 libvulkan1 \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=release /opt/speech /opt/speech
-COPY --chmod=0755 drama3-serve drama3-http /usr/local/bin/
-COPY drama3-nginx.conf /etc/drama3-nginx.conf
+COPY --chmod=0755 drama3-serve /usr/local/bin/drama3-serve
 ENV PATH="/opt/speech:${PATH}" SPEECH_MODEL_DIR=/data/drama3/catalog XDG_CACHE_HOME=/data/drama3/cache
 RUN speech --version
 ENTRYPOINT ["speech"]
